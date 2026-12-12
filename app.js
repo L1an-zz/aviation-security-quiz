@@ -1,3 +1,4 @@
+import { initImageTraining } from './image-ui.js';
 import { analyzeMistake, gradeExam, gradeQuestion, sampleExam } from './quiz-core.js';
 import { clearState, loadState, recordExamResults, recordStudyResult, saveState } from './storage.js';
 
@@ -151,6 +152,7 @@ function updateHome() {
 
 function goHome() {
   updateHome();
+  imageTraining.refreshHome();
   showView('home-view');
 }
 
@@ -398,10 +400,11 @@ function mistakeMarkup(mistake, index) {
 }
 
 function clearRecords() {
-  if (!window.confirm('确定清空当前浏览器中的学习进度、考试记录和错题吗？')) return;
+  if (!window.confirm('确定清空当前浏览器中的理论题进度、图像训练进度和考试记录吗？')) return;
   state = clearState(storage);
   studySession = null;
   lastReport = null;
+  imageTraining.clearRecords();
   updateHome();
   showToast('本机记录已清空。');
 }
@@ -427,5 +430,6 @@ $('review-result-mistakes-button').addEventListener('click', () => {
   startStudy('wrong', ids);
 });
 
+const imageTraining = initImageTraining({ storage, showToast, showView });
 updateHome();
 
