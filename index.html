@@ -23,70 +23,19 @@
     <main>
       <section id="home-view" class="view active" aria-labelledby="home-title">
         <div class="hero">
-          <p class="eyebrow">民航安检理论训练</p>
+          <p class="eyebrow">民航安检训练</p>
           <h1 id="home-title">安检理论题库</h1>
-          <p>完整收录 <span id="hero-total">2716</span> 道理论题，并收录违禁品实物与对应 X 光。理论题即时反馈；图像考试交卷后统一评分。</p>
-        </div>
-
-        <div class="stats-grid" aria-label="题库统计">
-          <article><strong id="stat-total">2716</strong><span>全部题目</span></article>
-          <article><strong id="stat-single">614</strong><span>单选题</span></article>
-          <article><strong id="stat-multi">1470</strong><span>多选题</span></article>
-          <article><strong id="stat-judge">632</strong><span>判断题</span></article>
-        </div>
-
-        <div class="mode-grid">
-          <article class="mode-card study-card">
-            <span class="card-index">01</span>
-            <p class="eyebrow">学习模式</p>
-            <h2>逐题学习，立即核对</h2>
-            <p>按原题号顺序学习，提交答案后立即显示正确答案和选择差异。</p>
-            <label for="study-filter-select">学习范围</label>
-            <select id="study-filter-select">
-              <option value="all">全部题型（2716 题）</option>
-              <option value="single">单选题（614 题）</option>
-              <option value="multi">多选题（1470 题）</option>
-              <option value="judge">判断题（632 题）</option>
-            </select>
-            <div class="button-row">
-              <button id="study-mode-button" class="primary-button" type="button">开始学习</button>
-              <button id="continue-study-button" class="secondary-button" type="button">继续上次</button>
-            </div>
-            <button id="wrong-study-button" class="text-button" type="button">复习错题 <span id="wrong-count">0</span></button>
-          </article>
-
-          <article class="mode-card exam-card">
-            <span class="card-index">02</span>
-            <p class="eyebrow">考试模式</p>
-            <h2>随机组卷，交卷评分</h2>
-            <p>自定义三类题目数量。考试过程中不提示答案，交卷后统一分析。</p>
-            <div class="count-grid">
-              <label>单选题<input id="exam-single-count" type="number" min="0" max="614" value="20" inputmode="numeric"></label>
-              <label>多选题<input id="exam-multi-count" type="number" min="0" max="1470" value="20" inputmode="numeric"></label>
-              <label>判断题<input id="exam-judge-count" type="number" min="0" max="632" value="20" inputmode="numeric"></label>
-            </div>
-            <div class="button-row">
-              <button id="exam-mode-button" class="primary-button dark" type="button">开始考试</button>
-              <button id="resume-exam-button" class="secondary-button" type="button" hidden>继续考试</button>
-            </div>
-          </article>
+          <p>先练违禁品 X 光，再做 <span id="hero-total">2716</span> 道理论题。图像考试交卷后统一评分，理论题提交后立即反馈。</p>
         </div>
 
         <section class="image-home" aria-labelledby="image-home-title">
           <div class="hero image-hero">
-            <p class="eyebrow">违禁品图像</p>
+            <p class="eyebrow">违禁品图像 · <span id="image-stat-line">正在读取</span></p>
             <h2 id="image-home-title">实物和它的 X 光</h2>
-            <p>一件物品一行。左边是实物原图，右边按原卷从左到右是各列 X 光。学习和考试用的是同一条记录。</p>
-          </div>
-          <div class="stats-grid" aria-label="图像库统计">
-            <article><strong id="image-stat-items">0</strong><span>件物品</span></article>
-            <article><strong id="image-stat-categories">0</strong><span>个类别</span></article>
-            <article><strong id="image-stat-xrays">0</strong><span>张 X 光</span></article>
-            <article><strong>2</strong><span>套机型图</span></article>
           </div>
           <div class="mode-grid">
             <article class="mode-card study-card">
-              <span class="card-index">03</span>
+              <span class="card-index">01</span>
               <p class="eyebrow">图像学习</p>
               <h2>对照每一列</h2>
               <p>先看名称和实物，再按原顺序看它的 X 光。列位练习要你从干扰图里把这一件的列都选出来。</p>
@@ -108,7 +57,7 @@
               </div>
             </article>
             <article class="mode-card exam-card">
-              <span class="card-index">04</span>
+              <span class="card-index">02</span>
               <p class="eyebrow">图像考试</p>
               <h2>一张 X 光，选出实物</h2>
               <p>每题只给一列 X 光，从 6 张实物原图里选出对应的那一件。交卷前不显示答案。</p>
@@ -131,6 +80,50 @@
             </article>
           </div>
         </section>
+
+        <div class="stats-grid" aria-label="题库统计">
+          <article><strong id="stat-total">2716</strong><span>全部题目</span></article>
+          <article><strong id="stat-single">614</strong><span>单选题</span></article>
+          <article><strong id="stat-multi">1470</strong><span>多选题</span></article>
+          <article><strong id="stat-judge">632</strong><span>判断题</span></article>
+        </div>
+
+        <div class="mode-grid">
+          <article class="mode-card study-card">
+            <span class="card-index">03</span>
+            <p class="eyebrow">学习模式</p>
+            <h2>逐题学习，立即核对</h2>
+            <p>按原题号顺序学习，提交答案后立即显示正确答案和选择差异。</p>
+            <label for="study-filter-select">学习范围</label>
+            <select id="study-filter-select">
+              <option value="all">全部题型（2716 题）</option>
+              <option value="single">单选题（614 题）</option>
+              <option value="multi">多选题（1470 题）</option>
+              <option value="judge">判断题（632 题）</option>
+            </select>
+            <div class="button-row">
+              <button id="study-mode-button" class="primary-button" type="button">开始学习</button>
+              <button id="continue-study-button" class="secondary-button" type="button">继续上次</button>
+            </div>
+            <button id="wrong-study-button" class="text-button" type="button">复习错题 <span id="wrong-count">0</span></button>
+          </article>
+
+          <article class="mode-card exam-card">
+            <span class="card-index">04</span>
+            <p class="eyebrow">考试模式</p>
+            <h2>随机组卷，交卷评分</h2>
+            <p>自定义三类题目数量。考试过程中不提示答案，交卷后统一分析。</p>
+            <div class="count-grid">
+              <label>单选题<input id="exam-single-count" type="number" min="0" max="614" value="20" inputmode="numeric"></label>
+              <label>多选题<input id="exam-multi-count" type="number" min="0" max="1470" value="20" inputmode="numeric"></label>
+              <label>判断题<input id="exam-judge-count" type="number" min="0" max="632" value="20" inputmode="numeric"></label>
+            </div>
+            <div class="button-row">
+              <button id="exam-mode-button" class="primary-button dark" type="button">开始考试</button>
+              <button id="resume-exam-button" class="secondary-button" type="button" hidden>继续考试</button>
+            </div>
+          </article>
+        </div>
 
         <section class="local-summary" aria-labelledby="local-title">
           <div>
