@@ -76,9 +76,8 @@ export function initImageTraining({ storage, showToast, showView }) {
 
   function refreshHome() {
     const counts = new Set(bank.map((item) => item.category));
-    $('image-stat-items').textContent = String(bank.length);
-    $('image-stat-categories').textContent = String(counts.size);
-    $('image-stat-xrays').textContent = String(bank.reduce((sum, item) => sum + item.xrays.length, 0));
+    const xrays = bank.reduce((sum, item) => sum + item.xrays.length, 0);
+    $('image-stat-line').textContent = `${bank.length} 件 · ${counts.size} 类 · ${xrays} 张 X 光`;
     if (!$('image-study-category').options.length) {
       fillCategorySelect($('image-study-category'), state.study.category);
       fillCategorySelect($('image-exam-category'), 'all');
