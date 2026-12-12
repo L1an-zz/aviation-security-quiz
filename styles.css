@@ -137,7 +137,7 @@ button:disabled { cursor: not-allowed; opacity: .45; transform: none !important;
 .shot-layout { display: grid; grid-template-columns: minmax(180px, 280px) 1fr; gap: 18px; align-items: start; }
 .xray-row, .choice-grid { display: flex; flex-wrap: wrap; gap: 12px; }
 .shot { margin: 0; }
-.shot img, .shot-choice img, .answer-box img { display: block; max-width: 100%; max-height: 220px; width: auto; object-fit: contain; background: white; border: 1px solid var(--line); border-radius: 12px; }
+.shot img, .shot-choice img, .answer-box img { display: block; max-width: 100%; max-height: 220px; min-height: 72px; width: auto; object-fit: contain; background: white; border: 1px solid var(--line); border-radius: 12px; }
 .shot figcaption { margin-top: 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .photo-shot img { max-height: 280px; }
 .exam-stimulus { margin-bottom: 18px; }
