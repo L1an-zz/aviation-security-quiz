@@ -1,0 +1,405 @@
+import {
+  buildColumnDrill, buildImageExam, categoryOrder, filterItems, gradeColumnSelection, gradeImageExam,
+} from './image-quiz.js';
+
+const STORAGE_KEY = 'securityImageQuizStateV1';
+const bank = window.IMAGE_BANK?.items ?? [];
+const byId = new Map(bank.map((item) => [item.id, item]));
+
+function createDefaultState() {
+  return {
+    version: 1,
+    study: { category: 'all', machine: 'all', index: 0, hideName: false },
+    drillWrongIds: [],
+    exam: null,
+    lastExam: null,
+  };
+}
+
+function loadState(storage) {
+  try {
+    const parsed = JSON.parse(storage.getItem(STORAGE_KEY) || 'null');
+    if (!parsed || parsed.version !== 1) return createDefaultState();
+    return {
+      ...createDefaultState(),
+      ...parsed,
+      study: { ...createDefaultState().study, ...(parsed.study || {}) },
+      drillWrongIds: Array.isArray(parsed.drillWrongIds) ? parsed.drillWrongIds : [],
+    };
+  } catch {
+    return createDefaultState();
+  }
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>'"]/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;',
+  })[character]);
+}
+
+export function initImageTraining({ storage, showToast, showView }) {
+  const $ = (id) => document.getElementById(id);
+  let state = loadState(storage);
+  let studyItems = [];
+  let drill = null;
+  let drillPool = [];
+  let lastReport = null;
+
+  function persist() {
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      showToast('当前浏览器无法保存图像训练记录，本次仍可继续。');
+    }
+  }
+
+  function fillCategorySelect(select, selected) {
+    const options = ['<option value="all">全部类别</option>']
+      .concat(categoryOrder(bank).map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`));
+    select.innerHTML = options.join('');
+    select.value = [...select.options].some((option) => option.value === selected) ? selected : 'all';
+  }
+
+  function studyScope() {
+    return {
+      category: $('image-study-category').value,
+      machine: $('image-study-machine').value,
+    };
+  }
+
+  function examScope() {
+    return {
+      category: $('image-exam-category').value,
+      machine: $('image-exam-machine').value,
+    };
+  }
+
+  function refreshHome() {
+    const counts = new Set(bank.map((item) => item.category));
+    $('image-stat-items').textContent = String(bank.length);
+    $('image-stat-categories').textContent = String(counts.size);
+    $('image-stat-xrays').textContent = String(bank.reduce((sum, item) => sum + item.xrays.length, 0));
+    if (!$('image-study-category').options.length) {
+      fillCategorySelect($('image-study-category'), state.study.category);
+      fillCategorySelect($('image-exam-category'), 'all');
+      $('image-study-machine').value = state.study.machine;
+    }
+    const scoped = filterItems(bank, studyScope());
+    const learned = Math.min(state.study.index, scoped.length);
+    $('image-study-summary').textContent = scoped.length
+      ? `当前范围 ${scoped.length} 件。上次看到第 ${learned + 1} 件。列位错题 ${state.drillWrongIds.length} 件。`
+      : '这个范围没有可学习的物品。';
+    $('image-exam-summary').textContent = state.lastExam
+      ? `最近一次：${state.lastExam.correctCount}/${state.lastExam.totalCount} 题正确，正确率 ${state.lastExam.accuracy}%。`
+      : '还没有图像考试记录。';
+    $('image-resume-exam-button').hidden = !state.exam;
+    const available = filterItems(bank, examScope()).length;
+    const input = $('image-exam-count');
+    input.max = String(Math.max(available, 1));
+    if (Number(input.value) > available && available > 0) input.value = String(Math.min(20, available));
+  }
+
+  function startStudy(resume) {
+    if (resume) {
+      $('image-study-category').value = state.study.category;
+      $('image-study-machine').value = state.study.machine;
+    }
+    studyItems = filterItems(bank, studyScope());
+    if (!studyItems.length) {
+      showToast('这个范围没有可学习的物品。');
+      return;
+    }
+    state.study.category = $('image-study-category').value;
+    state.study.machine = $('image-study-machine').value;
+    if (!resume) state.study.index = 0;
+    state.study.index = Math.min(Math.max(state.study.index, 0), studyItems.length - 1);
+    persist();
+    renderStudy();
+    showView('image-study-view');
+  }
+
+  function renderStudy() {
+    const item = studyItems[state.study.index];
+    const columns = item.xrays.map((src, index) => `
+      <figure class="shot">
+        <img src="${escapeHtml(src)}" alt="${escapeHtml(item.name)} 第 ${index + 1} 列 X 光">
+        <figcaption>第 ${index + 1} 列</figcaption>
+      </figure>`).join('');
+    $('image-study-title').textContent = `${item.category} · ${item.machine}`;
+    $('image-study-progress-text').textContent = `第 ${state.study.index + 1} 件 / 共 ${studyItems.length} 件`;
+    $('image-study-progress-bar').style.width = `${((state.study.index + 1) / studyItems.length) * 100}%`;
+    $('image-study-card').innerHTML = `
+      <div class="question-meta">
+        <span class="type-badge">${escapeHtml(item.category)}</span>
+        <span class="question-number">CMEX-${escapeHtml(item.machine)}</span>
+      </div>
+      <h3 class="item-name ${state.study.hideName ? 'is-hidden' : ''}">${escapeHtml(item.name)}</h3>
+      <div class="shot-layout">
+        <figure class="shot photo-shot">
+          <img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
+          <figcaption>实物原图</figcaption>
+        </figure>
+        <div class="xray-row">${columns}</div>
+      </div>`;
+    $('image-study-prev').disabled = state.study.index === 0;
+    $('image-hide-name').textContent = state.study.hideName ? '显示名称' : '盖住名称';
+    $('image-study-next').textContent = state.study.index === studyItems.length - 1 ? '完成本轮' : '下一件';
+  }
+
+  function moveStudy(delta) {
+    const next = state.study.index + delta;
+    if (next >= studyItems.length) {
+      state.study.index = 0;
+      persist();
+      showToast('这一轮已经看完，从头再看一遍。');
+      showView('home-view');
+      refreshHome();
+      return;
+    }
+    state.study.index = Math.max(0, next);
+    persist();
+    renderStudy();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function startDrill() {
+    drillPool = filterItems(bank, studyScope());
+    if (drillPool.length < 2) {
+      showToast('这个范围至少要有 2 件，才能做列位练习。');
+      return;
+    }
+    state.study.category = $('image-study-category').value;
+    state.study.machine = $('image-study-machine').value;
+    persist();
+    nextDrill(true);
+    showView('image-drill-view');
+  }
+
+  function nextDrill(preferWrong) {
+    const wrong = drillPool.filter((item) => state.drillWrongIds.includes(item.id));
+    const source = preferWrong && wrong.length ? wrong : drillPool;
+    const item = source[Math.floor(Math.random() * source.length)];
+    drill = { ...buildColumnDrill(item, drillPool), checked: false, selected: [] };
+    renderDrill();
+  }
+
+  function renderDrill() {
+    $('image-drill-feedback').hidden = !drill.checked;
+    const item = byId.get(drill.itemId);
+    const choices = drill.choices.map((choice, index) => {
+      const owner = byId.get(choice.itemId);
+      const checked = drill.selected.includes(choice.key) ? 'checked' : '';
+      return `
+        <label class="shot-choice">
+          <input type="checkbox" value="${escapeHtml(choice.key)}" ${checked} ${drill.checked ? 'disabled' : ''}>
+          <img src="${escapeHtml(owner.xrays[choice.xrayIndex])}" alt="候选 X 光 ${index + 1}">
+        </label>`;
+    }).join('');
+    const reveal = drill.checked ? '' : 'is-hidden';
+    $('image-drill-card').innerHTML = `
+      <div class="question-meta"><span class="type-badge">列位练习</span><span class="question-number">${escapeHtml(item.category)} · ${escapeHtml(item.machine)}</span></div>
+      <h3 class="item-name">${escapeHtml(item.name)}</h3>
+      <figure class="shot photo-shot compact">
+        <img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
+        <figcaption>实物原图</figcaption>
+      </figure>
+      <p class="drill-prompt">选出属于这一件的全部 X 光。多选、少选都算错。</p>
+      <div class="choice-grid">${choices}</div>
+      <div id="image-drill-reveal" class="${reveal}">
+        <p>原卷上的列，从左到右：</p>
+        <div class="xray-row">${item.xrays.map((src, index) => `
+          <figure class="shot"><img src="${escapeHtml(src)}" alt="第 ${index + 1} 列"><figcaption>第 ${index + 1} 列</figcaption></figure>`).join('')}</div>
+      </div>`;
+    if (!drill.checked) {
+      for (const input of $('image-drill-card').querySelectorAll('input')) {
+        input.addEventListener('change', () => {
+          drill.selected = [...$('image-drill-card').querySelectorAll('input:checked')].map((node) => node.value);
+        });
+      }
+    } else {
+      const result = gradeColumnSelection(drill.answerKeys, drill.selected);
+      for (const label of $('image-drill-card').querySelectorAll('.shot-choice')) {
+        const key = label.querySelector('input').value;
+        label.classList.toggle('correct-option', drill.answerKeys.includes(key));
+        label.classList.toggle('wrong-option', drill.selected.includes(key) && !drill.answerKeys.includes(key));
+      }
+      $('image-drill-feedback').hidden = false;
+      $('image-drill-feedback').className = `feedback ${result.correct ? '' : 'incorrect'}`;
+      $('image-drill-feedback').innerHTML = result.correct
+        ? '<strong>列选对了</strong><span>下面按原卷顺序重排这一件的 X 光。</span>'
+        : `<strong>列没有选全</strong><span>漏选 ${result.missed.length} 张，多选 ${result.extra.length} 张。正确的列已经标出。</span>`;
+    }
+    $('image-drill-check').hidden = drill.checked;
+    $('image-drill-next').hidden = !drill.checked;
+  }
+
+  function checkDrill() {
+    if (!drill.selected.length) {
+      showToast('请先选出属于这一件的 X 光。');
+      return;
+    }
+    const result = gradeColumnSelection(drill.answerKeys, drill.selected);
+    const wrong = new Set(state.drillWrongIds);
+    if (result.correct) wrong.delete(drill.itemId);
+    else wrong.add(drill.itemId);
+    state.drillWrongIds = [...wrong];
+    drill.checked = true;
+    persist();
+    renderDrill();
+  }
+
+  function readExamCount() {
+    const available = filterItems(bank, examScope()).length;
+    const input = $('image-exam-count');
+    const raw = Number(input.value);
+    if (!Number.isInteger(raw) || raw < 1) throw new RangeError('题数要是正整数');
+    if (raw > available) throw new RangeError(`这个范围最多 ${available} 道`);
+    return raw;
+  }
+
+  function startExam() {
+    try {
+      const questions = buildImageExam(filterItems(bank, examScope()), readExamCount());
+      state.exam = { questions, index: 0, answers: {}, category: examScope().category, machine: examScope().machine };
+      persist();
+      renderExam();
+      showView('image-exam-view');
+    } catch (error) {
+      showToast(error.message);
+    }
+  }
+
+  function renderExam() {
+    const exam = state.exam;
+    const question = exam.questions[exam.index];
+    const item = byId.get(question.itemId);
+    const selected = exam.answers[String(exam.index)] ?? '';
+    const options = question.optionIds.map((id, index) => {
+      const option = byId.get(id);
+      const letter = String.fromCharCode(65 + index);
+      return `
+        <label class="shot-choice">
+          <input type="radio" name="image-exam-option" value="${escapeHtml(id)}" ${selected === id ? 'checked' : ''}>
+          <span class="option-letter">${letter}</span>
+          <img src="${escapeHtml(option.photo)}" alt="选项 ${letter}">
+        </label>`;
+    }).join('');
+    $('image-exam-progress-text').textContent = `第 ${exam.index + 1} 题 / 共 ${exam.questions.length} 题`;
+    $('image-exam-progress-bar').style.width = `${((exam.index + 1) / exam.questions.length) * 100}%`;
+    const answered = Object.keys(exam.answers).length;
+    $('image-exam-answered').textContent = `已答 ${answered}/${exam.questions.length}`;
+    $('image-exam-card').innerHTML = `
+      <div class="question-meta"><span class="type-badge">图像考试</span><span class="question-number">第 ${question.xrayIndex + 1} 列</span></div>
+      <h3 class="item-name">这张 X 光对应哪一件实物？</h3>
+      <figure class="shot exam-stimulus">
+        <img src="${escapeHtml(item.xrays[question.xrayIndex])}" alt="题目 X 光">
+      </figure>
+      <div class="choice-grid">${options}</div>`;
+    $('image-exam-prev').disabled = exam.index === 0;
+    const atEnd = exam.index === exam.questions.length - 1;
+    $('image-exam-next').hidden = atEnd;
+    $('image-exam-submit').hidden = !atEnd;
+    for (const input of $('image-exam-card').querySelectorAll('input')) {
+      input.addEventListener('change', () => {
+        state.exam.answers[String(state.exam.index)] = input.value;
+        persist();
+        $('image-exam-answered').textContent = `已答 ${Object.keys(state.exam.answers).length}/${state.exam.questions.length}`;
+      });
+    }
+  }
+
+  function moveExam(delta) {
+    state.exam.index = Math.min(Math.max(state.exam.index + delta, 0), state.exam.questions.length - 1);
+    persist();
+    renderExam();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function submitExam() {
+    const unanswered = state.exam.questions.filter((_, index) => !state.exam.answers[String(index)]).length;
+    if (unanswered && !window.confirm(`还有 ${unanswered} 道题未作答，确定交卷吗？`)) return;
+    lastReport = gradeImageExam(state.exam.questions, state.exam.answers);
+    state.lastExam = {
+      correctCount: lastReport.correctCount,
+      totalCount: lastReport.totalCount,
+      accuracy: lastReport.accuracy,
+    };
+    state.exam = null;
+    persist();
+    renderResults(lastReport);
+    showView('image-results-view');
+  }
+
+  function renderResults(report) {
+    $('image-result-accuracy').textContent = `${report.accuracy}%`;
+    $('image-result-summary').textContent = `答对 ${report.correctCount}/${report.totalCount} 题。`;
+    $('image-result-count').textContent = `${report.mistakes.length} 道错题`;
+    $('image-results-container').innerHTML = report.mistakes.length
+      ? report.mistakes.map((mistake) => mistakeMarkup(mistake)).join('')
+      : '<div class="empty-state"><strong>全部答对</strong><p>这次没有认错的 X 光。</p></div>';
+  }
+
+  function mistakeMarkup(mistake) {
+    const item = byId.get(mistake.question.itemId);
+    const selected = mistake.selected ? byId.get(mistake.selected) : null;
+    const columns = item.xrays.map((src, index) => `
+      <figure class="shot"><img src="${escapeHtml(src)}" alt="第 ${index + 1} 列"><figcaption>第 ${index + 1} 列</figcaption></figure>`).join('');
+    return `<article class="mistake-card">
+      <span class="type-badge">${escapeHtml(item.category)} · ${mistake.selected ? '选错实物' : '未作答'}</span>
+      <h4>${mistake.index + 1}. ${escapeHtml(item.name)}</h4>
+      <figure class="shot"><img src="${escapeHtml(item.xrays[mistake.question.xrayIndex])}" alt="题目 X 光"><figcaption>题目中的这一列</figcaption></figure>
+      <div class="answer-compare">
+        <div class="answer-box wrong"><strong>你的选择</strong><br>${selected ? `<img src="${escapeHtml(selected.photo)}" alt="${escapeHtml(selected.name)}">` : '未作答'}</div>
+        <div class="answer-box correct"><strong>对应实物</strong><br><img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}"></div>
+      </div>
+      <div class="xray-row">${columns}</div>
+    </article>`;
+  }
+
+  function clearRecords() {
+    state = createDefaultState();
+    try { storage.removeItem(STORAGE_KEY); } catch { /* in-memory reset still applies */ }
+    refreshHome();
+  }
+
+  $('image-study-start').addEventListener('click', () => startStudy(false));
+  $('image-study-continue').addEventListener('click', () => startStudy(true));
+  $('image-drill-start').addEventListener('click', startDrill);
+  $('image-study-prev').addEventListener('click', () => moveStudy(-1));
+  $('image-study-next').addEventListener('click', () => moveStudy(1));
+  $('image-hide-name').addEventListener('click', () => {
+    state.study.hideName = !state.study.hideName;
+    persist();
+    renderStudy();
+  });
+  $('image-drill-check').addEventListener('click', checkDrill);
+  $('image-drill-next').addEventListener('click', () => {
+    $('image-drill-feedback').hidden = true;
+    nextDrill(false);
+  });
+  $('image-exam-start').addEventListener('click', startExam);
+  $('image-resume-exam-button').addEventListener('click', () => {
+    if (!state.exam) return;
+    state.exam.questions = state.exam.questions.filter((question) => byId.has(question.itemId));
+    if (!state.exam.questions.length) {
+      state.exam = null;
+      persist();
+      refreshHome();
+      showToast('未完成的图像考试无法恢复。');
+      return;
+    }
+    renderExam();
+    showView('image-exam-view');
+  });
+  $('image-exam-prev').addEventListener('click', () => moveExam(-1));
+  $('image-exam-next').addEventListener('click', () => moveExam(1));
+  $('image-exam-submit').addEventListener('click', submitExam);
+  $('image-exam-category').addEventListener('change', refreshHome);
+  $('image-exam-machine').addEventListener('change', refreshHome);
+  for (const button of document.querySelectorAll('[data-action="exit-home"]')) {
+    button.addEventListener('click', refreshHome);
+  }
+
+  refreshHome();
+  return { clearRecords, refreshHome };
+}

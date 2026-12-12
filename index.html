@@ -25,7 +25,7 @@
         <div class="hero">
           <p class="eyebrow">民航安检理论训练</p>
           <h1 id="home-title">安检理论题库</h1>
-          <p>完整收录 <span id="hero-total">2716</span> 道题。学习模式逐题反馈，考试模式交卷后统一评分。</p>
+          <p>完整收录 <span id="hero-total">2716</span> 道理论题，并收录违禁品实物与对应 X 光。理论题即时反馈；图像考试交卷后统一评分。</p>
         </div>
 
         <div class="stats-grid" aria-label="题库统计">
@@ -71,6 +71,66 @@
             </div>
           </article>
         </div>
+
+        <section class="image-home" aria-labelledby="image-home-title">
+          <div class="hero image-hero">
+            <p class="eyebrow">违禁品图像</p>
+            <h2 id="image-home-title">实物和它的 X 光</h2>
+            <p>一件物品一行。左边是实物原图，右边按原卷从左到右是各列 X 光。学习和考试用的是同一条记录。</p>
+          </div>
+          <div class="stats-grid" aria-label="图像库统计">
+            <article><strong id="image-stat-items">0</strong><span>件物品</span></article>
+            <article><strong id="image-stat-categories">0</strong><span>个类别</span></article>
+            <article><strong id="image-stat-xrays">0</strong><span>张 X 光</span></article>
+            <article><strong>2</strong><span>套机型图</span></article>
+          </div>
+          <div class="mode-grid">
+            <article class="mode-card study-card">
+              <span class="card-index">03</span>
+              <p class="eyebrow">图像学习</p>
+              <h2>对照每一列</h2>
+              <p>先看名称和实物，再按原顺序看它的 X 光。列位练习要你从干扰图里把这一件的列都选出来。</p>
+              <div class="count-grid image-filters">
+                <label>类别<select id="image-study-category"></select></label>
+                <label>机型
+                  <select id="image-study-machine">
+                    <option value="all">全部机型</option>
+                    <option value="6550">CMEX-6550</option>
+                    <option value="8380">CMEX-8380</option>
+                  </select>
+                </label>
+              </div>
+              <p id="image-study-summary" class="scope-note">正在读取图像库。</p>
+              <div class="button-row">
+                <button id="image-study-start" class="primary-button" type="button">开始学习</button>
+                <button id="image-study-continue" class="secondary-button" type="button">继续上次</button>
+                <button id="image-drill-start" class="secondary-button" type="button">列位练习</button>
+              </div>
+            </article>
+            <article class="mode-card exam-card">
+              <span class="card-index">04</span>
+              <p class="eyebrow">图像考试</p>
+              <h2>一张 X 光，选出实物</h2>
+              <p>每题只给一列 X 光，从 6 张实物原图里选出对应的那一件。交卷前不显示答案。</p>
+              <div class="count-grid image-filters">
+                <label>类别<select id="image-exam-category"></select></label>
+                <label>机型
+                  <select id="image-exam-machine">
+                    <option value="all">全部机型</option>
+                    <option value="6550">CMEX-6550</option>
+                    <option value="8380">CMEX-8380</option>
+                  </select>
+                </label>
+                <label>题数<input id="image-exam-count" type="number" min="1" max="680" value="20" inputmode="numeric"></label>
+              </div>
+              <p id="image-exam-summary" class="scope-note">还没有图像考试记录。</p>
+              <div class="button-row">
+                <button id="image-exam-start" class="primary-button dark" type="button">开始考试</button>
+                <button id="image-resume-exam-button" class="secondary-button" type="button" hidden>继续考试</button>
+              </div>
+            </article>
+          </div>
+        </section>
 
         <section class="local-summary" aria-labelledby="local-title">
           <div>
@@ -123,6 +183,81 @@
         </nav>
       </section>
 
+      <section id="image-study-view" class="view" aria-labelledby="image-study-title" hidden>
+        <div class="quiz-topbar">
+          <div>
+            <p class="eyebrow">图像学习</p>
+            <h2 id="image-study-title">对照学习</h2>
+          </div>
+          <button class="exit-button" type="button" data-action="exit-home">退出学习</button>
+        </div>
+        <div class="progress-track"><span id="image-study-progress-bar"></span></div>
+        <p id="image-study-progress-text" class="progress-text"></p>
+        <article id="image-study-card" class="question-card"></article>
+        <nav class="quiz-actions" aria-label="图像学习导航">
+          <button id="image-study-prev" class="secondary-button" type="button">上一件</button>
+          <button id="image-hide-name" class="secondary-button" type="button">盖住名称</button>
+          <button id="image-study-next" class="primary-button dark" type="button">下一件</button>
+        </nav>
+      </section>
+
+      <section id="image-drill-view" class="view" aria-labelledby="image-drill-title" hidden>
+        <div class="quiz-topbar">
+          <div>
+            <p class="eyebrow">列位练习</p>
+            <h2 id="image-drill-title">选出这一件的全部 X 光</h2>
+          </div>
+          <button class="exit-button" type="button" data-action="exit-home">退出练习</button>
+        </div>
+        <article id="image-drill-card" class="question-card"></article>
+        <div id="image-drill-feedback" class="feedback" aria-live="polite" hidden></div>
+        <nav class="quiz-actions" aria-label="列位练习导航">
+          <button id="image-drill-check" class="primary-button" type="button">核对</button>
+          <button id="image-drill-next" class="primary-button dark" type="button" hidden>下一件</button>
+        </nav>
+      </section>
+
+      <section id="image-exam-view" class="view" aria-labelledby="image-exam-title" hidden>
+        <div class="quiz-topbar">
+          <div>
+            <p class="eyebrow">图像考试</p>
+            <h2 id="image-exam-title">认出这一列</h2>
+          </div>
+          <button class="exit-button" type="button" data-action="exit-home">暂存并退出</button>
+        </div>
+        <div class="progress-track"><span id="image-exam-progress-bar"></span></div>
+        <div class="progress-line">
+          <p id="image-exam-progress-text" class="progress-text"></p>
+          <span id="image-exam-answered" class="answered-pill"></span>
+        </div>
+        <article id="image-exam-card" class="question-card"></article>
+        <nav class="quiz-actions" aria-label="图像考试导航">
+          <button id="image-exam-prev" class="secondary-button" type="button">上一题</button>
+          <button id="image-exam-next" class="primary-button" type="button">下一题</button>
+          <button id="image-exam-submit" class="primary-button dark" type="button" hidden>交卷并查看分析</button>
+        </nav>
+      </section>
+
+      <section id="image-results-view" class="view" aria-labelledby="image-results-title" hidden>
+        <div class="result-hero">
+          <p class="eyebrow">图像考试结果</p>
+          <h2 id="image-results-title">这次认图</h2>
+          <div class="score-ring"><strong id="image-result-accuracy">0%</strong><span>正确率</span></div>
+          <p id="image-result-summary"></p>
+        </div>
+        <div class="result-heading">
+          <div>
+            <p class="eyebrow">错题</p>
+            <h3>对照实物和全部列</h3>
+          </div>
+          <span id="image-result-count" class="answered-pill"></span>
+        </div>
+        <div id="image-results-container" class="mistake-list"></div>
+        <div class="result-actions">
+          <button id="image-exam-start-again" class="secondary-button" type="button" data-action="exit-home">返回再考</button>
+        </div>
+      </section>
+
       <section id="results-view" class="view" aria-labelledby="results-title" hidden>
         <div class="result-hero">
           <p class="eyebrow">考试结果</p>
@@ -149,6 +284,7 @@
 
     <div id="toast" class="toast" aria-live="polite" aria-atomic="true"></div>
   </div>
+  <script src="./image-bank.js"></script>
   <script src="./questions-single.js"></script>
   <script src="./questions-multi.js"></script>
   <script src="./questions-judge.js"></script>
