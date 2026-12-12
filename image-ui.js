@@ -3,8 +3,33 @@ import {
 } from './image-quiz.js';
 
 const STORAGE_KEY = 'securityImageQuizStateV1';
-const bank = window.IMAGE_BANK?.items ?? [];
-const byId = new Map(bank.map((item) => [item.id, item]));
+const warmed = new Set();
+
+function warm(src) {
+  if (!src || warmed.has(src)) return;
+  warmed.add(src);
+  const image = new Image();
+  image.decoding = 'async';
+  image.src = src;
+}
+
+function warmItem(item) {
+  if (!item) return;
+  warm(item.photo);
+  for (const src of item.xrays) warm(src);
+}
+
+function afterImages(root, action) {
+  const images = [...root.querySelectorAll('img')].filter((img) => img.getAttribute('loading') !== 'lazy');
+  Promise.all(images.map((img) => {
+    if (img.complete) return null;
+    return new Promise((resolve) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+      if (img.complete) resolve();
+    });
+  })).then(action);
+}
 
 function createDefaultState() {
   return {
@@ -37,13 +62,29 @@ function escapeHtml(value) {
   })[character]);
 }
 
-export function initImageTraining({ storage, showToast, showView }) {
+export function initImageTraining({ storage, showToast, showView, bankPromise }) {
   const $ = (id) => document.getElementById(id);
   let state = loadState(storage);
+  let bank = [];
+  let byId = new Map();
   let studyItems = [];
   let drill = null;
+  let upcoming = null;
   let drillPool = [];
   let lastReport = null;
+
+  function whenBankReady(action) {
+    return () => {
+      const timer = setTimeout(() => showToast('正在读取图像库…'), 280);
+      bankPromise.then(() => {
+        clearTimeout(timer);
+        action();
+      }).catch(() => {
+        clearTimeout(timer);
+        showToast('图像库读取失败，请刷新页面再试。');
+      });
+    };
+  }
 
   function persist() {
     try {
@@ -75,6 +116,7 @@ export function initImageTraining({ storage, showToast, showView }) {
   }
 
   function refreshHome() {
+    if (!bank.length) return;
     const counts = new Set(bank.map((item) => item.category));
     const xrays = bank.reduce((sum, item) => sum + item.xrays.length, 0);
     $('image-stat-line').textContent = `${bank.length} 件 · ${counts.size} 类 · ${xrays} 张 X 光`;
@@ -121,7 +163,7 @@ export function initImageTraining({ storage, showToast, showView }) {
     const item = studyItems[state.study.index];
     const columns = item.xrays.map((src, index) => `
       <figure class="shot">
-        <img src="${escapeHtml(src)}" alt="${escapeHtml(item.name)} 第 ${index + 1} 列 X 光">
+        <img decoding="async" src="${escapeHtml(src)}" alt="${escapeHtml(item.name)} 第 ${index + 1} 列 X 光">
         <figcaption>第 ${index + 1} 列</figcaption>
       </figure>`).join('');
     $('image-study-title').textContent = `${item.category} · ${item.machine}`;
@@ -135,7 +177,7 @@ export function initImageTraining({ storage, showToast, showView }) {
       <h3 class="item-name ${state.study.hideName ? 'is-hidden' : ''}">${escapeHtml(item.name)}</h3>
       <div class="shot-layout">
         <figure class="shot photo-shot">
-          <img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
+          <img decoding="async" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
           <figcaption>实物原图</figcaption>
         </figure>
         <div class="xray-row">${columns}</div>
@@ -143,6 +185,8 @@ export function initImageTraining({ storage, showToast, showView }) {
     $('image-study-prev').disabled = state.study.index === 0;
     $('image-hide-name').textContent = state.study.hideName ? '显示名称' : '盖住名称';
     $('image-study-next').textContent = state.study.index === studyItems.length - 1 ? '完成本轮' : '下一件';
+    const nextItem = studyItems[state.study.index + 1];
+    afterImages($('image-study-card'), () => warmItem(nextItem));
   }
 
   function moveStudy(delta) {
@@ -174,12 +218,28 @@ export function initImageTraining({ storage, showToast, showView }) {
     showView('image-drill-view');
   }
 
-  function nextDrill(preferWrong) {
+  function makeDrill(preferWrong) {
     const wrong = drillPool.filter((item) => state.drillWrongIds.includes(item.id));
     const source = preferWrong && wrong.length ? wrong : drillPool;
     const item = source[Math.floor(Math.random() * source.length)];
-    drill = { ...buildColumnDrill(item, drillPool), checked: false, selected: [] };
+    return { ...buildColumnDrill(item, drillPool), checked: false, selected: [] };
+  }
+
+  function warmDrill(next) {
+    const item = byId.get(next.itemId);
+    if (item) warm(item.photo);
+    for (const choice of next.choices) {
+      const owner = byId.get(choice.itemId);
+      if (owner) warm(owner.xrays[choice.xrayIndex]);
+    }
+  }
+
+  function nextDrill(preferWrong) {
+    drill = preferWrong || !upcoming ? makeDrill(preferWrong) : upcoming;
+    upcoming = makeDrill(false);
     renderDrill();
+    const prepared = upcoming;
+    afterImages($('image-drill-card'), () => warmDrill(prepared));
   }
 
   function renderDrill() {
@@ -191,7 +251,7 @@ export function initImageTraining({ storage, showToast, showView }) {
       return `
         <label class="shot-choice">
           <input type="checkbox" value="${escapeHtml(choice.key)}" ${checked} ${drill.checked ? 'disabled' : ''}>
-          <img src="${escapeHtml(owner.xrays[choice.xrayIndex])}" alt="候选 X 光 ${index + 1}">
+          <img decoding="async" src="${escapeHtml(owner.xrays[choice.xrayIndex])}" alt="候选 X 光 ${index + 1}">
         </label>`;
     }).join('');
     const reveal = drill.checked ? '' : 'is-hidden';
@@ -199,7 +259,7 @@ export function initImageTraining({ storage, showToast, showView }) {
       <div class="question-meta"><span class="type-badge">列位练习</span><span class="question-number">${escapeHtml(item.category)} · ${escapeHtml(item.machine)}</span></div>
       <h3 class="item-name">${escapeHtml(item.name)}</h3>
       <figure class="shot photo-shot compact">
-        <img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
+        <img decoding="async" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
         <figcaption>实物原图</figcaption>
       </figure>
       <p class="drill-prompt">选出属于这一件的全部 X 光。多选、少选都算错。</p>
@@ -207,7 +267,7 @@ export function initImageTraining({ storage, showToast, showView }) {
       <div id="image-drill-reveal" class="${reveal}">
         <p>原卷上的列，从左到右：</p>
         <div class="xray-row">${item.xrays.map((src, index) => `
-          <figure class="shot"><img src="${escapeHtml(src)}" alt="第 ${index + 1} 列"><figcaption>第 ${index + 1} 列</figcaption></figure>`).join('')}</div>
+          <figure class="shot"><img decoding="async" loading="lazy" src="${escapeHtml(src)}" alt="第 ${index + 1} 列"><figcaption>第 ${index + 1} 列</figcaption></figure>`).join('')}</div>
       </div>`;
     if (!drill.checked) {
       for (const input of $('image-drill-card').querySelectorAll('input')) {
@@ -280,7 +340,7 @@ export function initImageTraining({ storage, showToast, showView }) {
         <label class="shot-choice">
           <input type="radio" name="image-exam-option" value="${escapeHtml(id)}" ${selected === id ? 'checked' : ''}>
           <span class="option-letter">${letter}</span>
-          <img src="${escapeHtml(option.photo)}" alt="选项 ${letter}">
+          <img decoding="async" src="${escapeHtml(option.photo)}" alt="选项 ${letter}">
         </label>`;
     }).join('');
     $('image-exam-progress-text').textContent = `第 ${exam.index + 1} 题 / 共 ${exam.questions.length} 题`;
@@ -291,9 +351,16 @@ export function initImageTraining({ storage, showToast, showView }) {
       <div class="question-meta"><span class="type-badge">图像考试</span><span class="question-number">第 ${question.xrayIndex + 1} 列</span></div>
       <h3 class="item-name">这张 X 光对应哪一件实物？</h3>
       <figure class="shot exam-stimulus">
-        <img src="${escapeHtml(item.xrays[question.xrayIndex])}" alt="题目 X 光">
+        <img decoding="async" fetchpriority="high" src="${escapeHtml(item.xrays[question.xrayIndex])}" alt="题目 X 光">
       </figure>
       <div class="choice-grid">${options}</div>`;
+    const ahead = exam.questions[exam.index + 1];
+    afterImages($('image-exam-card'), () => {
+      if (!ahead) return;
+      const stimulus = byId.get(ahead.itemId);
+      if (stimulus) warm(stimulus.xrays[ahead.xrayIndex]);
+      for (const id of ahead.optionIds) warm(byId.get(id)?.photo);
+    });
     $('image-exam-prev').disabled = exam.index === 0;
     const atEnd = exam.index === exam.questions.length - 1;
     $('image-exam-next').hidden = atEnd;
@@ -342,14 +409,14 @@ export function initImageTraining({ storage, showToast, showView }) {
     const item = byId.get(mistake.question.itemId);
     const selected = mistake.selected ? byId.get(mistake.selected) : null;
     const columns = item.xrays.map((src, index) => `
-      <figure class="shot"><img src="${escapeHtml(src)}" alt="第 ${index + 1} 列"><figcaption>第 ${index + 1} 列</figcaption></figure>`).join('');
+      <figure class="shot"><img decoding="async" loading="lazy" src="${escapeHtml(src)}" alt="第 ${index + 1} 列"><figcaption>第 ${index + 1} 列</figcaption></figure>`).join('');
     return `<article class="mistake-card">
       <span class="type-badge">${escapeHtml(item.category)} · ${mistake.selected ? '选错实物' : '未作答'}</span>
       <h4>${mistake.index + 1}. ${escapeHtml(item.name)}</h4>
-      <figure class="shot"><img src="${escapeHtml(item.xrays[mistake.question.xrayIndex])}" alt="题目 X 光"><figcaption>题目中的这一列</figcaption></figure>
+      <figure class="shot"><img decoding="async" loading="lazy" src="${escapeHtml(item.xrays[mistake.question.xrayIndex])}" alt="题目 X 光"><figcaption>题目中的这一列</figcaption></figure>
       <div class="answer-compare">
-        <div class="answer-box wrong"><strong>你的选择</strong><br>${selected ? `<img src="${escapeHtml(selected.photo)}" alt="${escapeHtml(selected.name)}">` : '未作答'}</div>
-        <div class="answer-box correct"><strong>对应实物</strong><br><img src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}"></div>
+        <div class="answer-box wrong"><strong>你的选择</strong><br>${selected ? `<img decoding="async" loading="lazy" src="${escapeHtml(selected.photo)}" alt="${escapeHtml(selected.name)}">` : '未作答'}</div>
+        <div class="answer-box correct"><strong>对应实物</strong><br><img decoding="async" loading="lazy" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}"></div>
       </div>
       <div class="xray-row">${columns}</div>
     </article>`;
@@ -361,9 +428,9 @@ export function initImageTraining({ storage, showToast, showView }) {
     refreshHome();
   }
 
-  $('image-study-start').addEventListener('click', () => startStudy(false));
-  $('image-study-continue').addEventListener('click', () => startStudy(true));
-  $('image-drill-start').addEventListener('click', startDrill);
+  $('image-study-start').addEventListener('click', whenBankReady(() => startStudy(false)));
+  $('image-study-continue').addEventListener('click', whenBankReady(() => startStudy(true)));
+  $('image-drill-start').addEventListener('click', whenBankReady(startDrill));
   $('image-study-prev').addEventListener('click', () => moveStudy(-1));
   $('image-study-next').addEventListener('click', () => moveStudy(1));
   $('image-hide-name').addEventListener('click', () => {
@@ -376,8 +443,8 @@ export function initImageTraining({ storage, showToast, showView }) {
     $('image-drill-feedback').hidden = true;
     nextDrill(false);
   });
-  $('image-exam-start').addEventListener('click', startExam);
-  $('image-resume-exam-button').addEventListener('click', () => {
+  $('image-exam-start').addEventListener('click', whenBankReady(startExam));
+  $('image-resume-exam-button').addEventListener('click', whenBankReady(() => {
     if (!state.exam) return;
     state.exam.questions = state.exam.questions.filter((question) => byId.has(question.itemId));
     if (!state.exam.questions.length) {
@@ -389,7 +456,7 @@ export function initImageTraining({ storage, showToast, showView }) {
     }
     renderExam();
     showView('image-exam-view');
-  });
+  }));
   $('image-exam-prev').addEventListener('click', () => moveExam(-1));
   $('image-exam-next').addEventListener('click', () => moveExam(1));
   $('image-exam-submit').addEventListener('click', submitExam);
@@ -399,6 +466,16 @@ export function initImageTraining({ storage, showToast, showView }) {
     button.addEventListener('click', refreshHome);
   }
 
-  refreshHome();
+  bankPromise.then((items) => {
+    bank = items;
+    byId = new Map(items.map((item) => [item.id, item]));
+    refreshHome();
+    const ahead = filterItems(bank, { category: state.study.category, machine: state.study.machine }).slice(0, 2);
+    for (const item of ahead) warmItem(item);
+  }).catch(() => {
+    $('image-stat-line').textContent = '图像库读取失败';
+    $('image-study-summary').textContent = '图像库读取失败，请刷新页面再试。';
+  });
+
   return { clearRecords, refreshHome };
 }

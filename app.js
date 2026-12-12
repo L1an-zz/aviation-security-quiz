@@ -2,11 +2,67 @@ import { initImageTraining } from './image-ui.js';
 import { analyzeMistake, gradeExam, gradeQuestion, sampleExam } from './quiz-core.js';
 import { clearState, loadState, recordExamResults, recordStudyResult, saveState } from './storage.js';
 
-const bank = window.QUESTION_BANK;
 const types = ['single', 'multi', 'judge'];
 const typeLabels = { single: '单选题', multi: '多选题', judge: '判断题' };
-const allQuestions = types.flatMap((type) => bank[type]);
-const questionById = new Map(allQuestions.map((question) => [question.id, question]));
+let bank = { single: [], multi: [], judge: [] };
+let allQuestions = [];
+let questionById = new Map();
+let theoryLoaded = false;
+const scriptLoads = new Map();
+
+function loadClassicScripts(urls, priority) {
+  const key = urls.join('\n');
+  if (scriptLoads.has(key)) return scriptLoads.get(key);
+  const job = (async () => {
+    const texts = await Promise.all(urls.map(async (url) => {
+      const response = await fetch(url, { priority });
+      if (!response.ok) throw new Error(url);
+      return response.text();
+    }));
+    for (const text of texts) {
+      const script = document.createElement('script');
+      script.textContent = text;
+      document.head.appendChild(script);
+    }
+  })();
+  scriptLoads.set(key, job);
+  return job;
+}
+
+function enableCache() {
+  if (!('serviceWorker' in navigator)) return Promise.resolve();
+  const ready = navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready);
+  const timeout = new Promise((resolve) => setTimeout(resolve, 1200));
+  return Promise.race([ready, timeout]).catch(() => {});
+}
+
+const cacheReady = enableCache();
+const imageBankReady = cacheReady
+  .then(() => loadClassicScripts(['./image-bank.js'], 'high'))
+  .then(() => window.IMAGE_BANK?.items ?? []);
+const theoryReady = cacheReady
+  .then(() => loadClassicScripts(['./questions-single.js', './questions-multi.js', './questions-judge.js'], 'low'))
+  .then(() => {
+    const next = window.QUESTION_BANK;
+    if (!next?.single || !next.multi || !next.judge) throw new Error('question bank');
+    bank = next;
+    allQuestions = types.flatMap((type) => bank[type]);
+    questionById = new Map(allQuestions.map((question) => [question.id, question]));
+    theoryLoaded = true;
+  });
+
+function whenReady(ready, action) {
+  return () => {
+    const timer = setTimeout(() => showToast('正在读取题库…'), 280);
+    ready.then(() => {
+      clearTimeout(timer);
+      action();
+    }).catch(() => {
+      clearTimeout(timer);
+      showToast('题库读取失败，请刷新页面再试。');
+    });
+  };
+}
 let storage = null;
 try {
   storage = window.localStorage;
@@ -127,10 +183,11 @@ function readExamCounts() {
 }
 
 function updateHome() {
-  updateBankLimits();
+  if (theoryLoaded) updateBankLimits();
   $('wrong-count').textContent = state.wrongIds.length;
   $('wrong-study-button').disabled = state.wrongIds.length === 0;
   $('resume-exam-button').hidden = !state.exam;
+  if (!theoryLoaded) return;
   $('study-filter-select').value = state.study.filter === 'wrong' ? 'all' : state.study.filter;
   const studyFilter = state.study.filter;
   const studyQuestions = questionsForStudy(studyFilter);
@@ -411,25 +468,26 @@ function clearRecords() {
 
 $('home-button').addEventListener('click', goHome);
 for (const button of document.querySelectorAll('[data-action="exit-home"]')) button.addEventListener('click', goHome);
-$('study-mode-button').addEventListener('click', () => startStudy($('study-filter-select').value));
-$('continue-study-button').addEventListener('click', () => startStudy(state.study.filter, null, true));
-$('wrong-study-button').addEventListener('click', () => startStudy('wrong'));
+$('study-mode-button').addEventListener('click', whenReady(theoryReady, () => startStudy($('study-filter-select').value)));
+$('continue-study-button').addEventListener('click', whenReady(theoryReady, () => startStudy(state.study.filter, null, true)));
+$('wrong-study-button').addEventListener('click', whenReady(theoryReady, () => startStudy('wrong')));
 $('study-check-button').addEventListener('click', checkStudyAnswer);
 $('study-prev-button').addEventListener('click', () => moveStudy(-1));
 $('study-next-button').addEventListener('click', () => moveStudy(1));
-$('exam-mode-button').addEventListener('click', startExam);
-$('resume-exam-button').addEventListener('click', resumeExam);
+$('exam-mode-button').addEventListener('click', whenReady(theoryReady, startExam));
+$('resume-exam-button').addEventListener('click', whenReady(theoryReady, resumeExam));
 $('exam-prev-button').addEventListener('click', () => moveExam(-1));
 $('exam-next-button').addEventListener('click', () => moveExam(1));
 $('submit-exam-button').addEventListener('click', submitExam);
 $('clear-records-button').addEventListener('click', clearRecords);
 $('restart-exam-button').addEventListener('click', goHome);
-$('review-result-mistakes-button').addEventListener('click', () => {
+$('review-result-mistakes-button').addEventListener('click', whenReady(theoryReady, () => {
   const ids = lastReport?.mistakes.map((mistake) => mistake.question.id) ?? state.lastExam?.mistakeIds ?? [];
   state.study.positions.wrong = 0;
   startStudy('wrong', ids);
-});
+}));
 
-const imageTraining = initImageTraining({ storage, showToast, showView });
+const imageTraining = initImageTraining({ storage, showToast, showView, bankPromise: imageBankReady });
 updateHome();
+theoryReady.then(() => updateHome()).catch(() => showToast('题库读取失败，请刷新页面再试。'));
 
