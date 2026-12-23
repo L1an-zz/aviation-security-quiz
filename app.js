@@ -520,7 +520,7 @@ function renderResults(report) {
   const reviews = filterExamReviews(report, theoryReviewFilter);
   const showingCorrect = theoryReviewFilter === 'correct';
   $('result-review-eyebrow').textContent = showingCorrect ? '正确题目回查' : '错题回查';
-  $('result-review-heading').textContent = showingCorrect ? '对照题干、选项和答案' : '逐题核对';
+  $('result-review-heading').textContent = showingCorrect ? '对照答案' : '逐题核对';
   $('result-mistake-count').textContent = showingCorrect ? `${reviews.length} 道正确题` : `${reviews.length} 道错题`;
   $('review-result-mistakes-button').disabled = report.mistakes.length === 0;
   if (!reviews.length) {
