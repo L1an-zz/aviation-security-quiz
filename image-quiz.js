@@ -55,22 +55,37 @@ export function gradeColumnSelection(answerKeys, selectedKeys) {
   };
 }
 
-export function buildImageExam(items, count, random = Math.random) {
+export function buildDrillQueue(items, { order = 'sequential', random = Math.random } = {}) {
+  const ids = items.filter((item) => item.xrays.length > 0).map((item) => item.id);
+  return order === 'shuffle' ? shuffled(ids, random) : ids;
+}
+
+export function clampDrillIndex(index, length) {
+  if (!Number.isInteger(length) || length <= 0) return 0;
+  const value = Number(index);
+  if (!Number.isInteger(value)) return 0;
+  return Math.min(Math.max(value, 0), length - 1);
+}
+
+export function jumpDrillIndex(position, length) {
+  return clampDrillIndex(Number(position) - 1, length);
+}
+
+export function angleLabel(index, total) {
+  if (total === 3) return ['正放', '直放', '斜放'][index] ?? `第 ${index + 1} 列`;
+  return `第 ${index + 1} 列`;
+}
+
+export function buildImageExam(items, count, random = Math.random, optionItems = items) {
   if (!Number.isInteger(count) || count < 1) throw new RangeError('至少出 1 道题');
   const usable = items.filter((item) => item.xrays.length > 0);
   if (count > usable.length) throw new RangeError(`这个范围最多 ${usable.length} 道`);
-  const chosen = shuffled(usable, random).slice(0, count);
-  return chosen.map((item) => {
-    const sameCategory = usable.filter((other) => other.id !== item.id && other.category === item.category);
-    const otherCategories = usable.filter((other) => other.id !== item.id && other.category !== item.category);
-    const distractors = [...shuffled(sameCategory, random), ...shuffled(otherCategories, random)].slice(0, 5);
-    if (distractors.length < 5) throw new RangeError('这个范围不足 6 件，无法组成选项');
-    return {
-      itemId: item.id,
-      xrayIndex: Math.floor(random() * item.xrays.length),
-      optionIds: shuffled([item.id, ...distractors.map((other) => other.id)], random),
-    };
-  });
+  const categories = categoryOrder(optionItems.filter((item) => item.xrays.length > 0));
+  if (categories.length < 2) throw new RangeError('至少要有 2 个类别才能考试');
+  return shuffled(usable, random).slice(0, count).map((item) => ({
+    itemId: item.id,
+    category: item.category,
+  }));
 }
 
 export function gradeImageExam(questions, answers) {
@@ -78,7 +93,7 @@ export function gradeImageExam(questions, answers) {
   let correctCount = 0;
   questions.forEach((question, index) => {
     const selected = answers[String(index)] ?? null;
-    if (selected === question.itemId) correctCount += 1;
+    if (selected === question.category) correctCount += 1;
     else mistakes.push({ index, question, selected });
   });
   const totalCount = questions.length;
@@ -88,4 +103,9 @@ export function gradeImageExam(questions, answers) {
     accuracy: totalCount ? Math.round((correctCount / totalCount) * 1000) / 10 : 0,
     mistakes,
   };
+}
+
+export function isCategoryExam(exam) {
+  return Boolean(exam?.questions?.length)
+    && exam.questions.every((question) => question?.itemId && question?.category && !question.optionIds);
 }

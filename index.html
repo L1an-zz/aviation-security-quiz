@@ -60,10 +60,9 @@
             <article class="mode-card exam-card">
               <span class="card-index">02</span>
               <p class="eyebrow">图像考试</p>
-              <h2>一张 X 光，选出实物</h2>
-              <p>每题只给一列 X 光，从 6 张实物原图里选出对应的那一件。交卷前不显示答案。</p>
-              <div class="count-grid image-filters">
-                <label>类别<select id="image-exam-category"></select></label>
+              <h2>看多角度 X 光，选出种类</h2>
+              <p>每题同屏给出一件违禁品的正放、直放、斜放等全部 X 光，从题库现有类别里选出它属于哪一类。交卷前不显示名称、实物和答案。</p>
+              <div class="count-grid image-filters exam-filters">
                 <label>机型
                   <select id="image-exam-machine">
                     <option value="all">全部机型</option>
@@ -203,9 +202,23 @@
           </div>
           <button class="exit-button" type="button" data-action="exit-home">退出练习</button>
         </div>
+        <div class="progress-track"><span id="image-drill-progress-bar"></span></div>
+        <div class="drill-toolbar">
+          <p id="image-drill-progress-text" class="progress-text"></p>
+          <label class="drill-order">出题
+            <select id="image-drill-order">
+              <option value="sequential">按图像顺序</option>
+              <option value="shuffle">随机不重复</option>
+            </select>
+          </label>
+        </div>
+        <label class="drill-slider-label" for="image-drill-slider">拖动跳到指定序号
+          <input id="image-drill-slider" type="range" min="1" max="1" value="1">
+        </label>
         <article id="image-drill-card" class="question-card"></article>
         <div id="image-drill-feedback" class="feedback" aria-live="polite" hidden></div>
         <nav class="quiz-actions" aria-label="列位练习导航">
+          <button id="image-drill-prev" class="secondary-button" type="button">上一件</button>
           <button id="image-drill-check" class="primary-button" type="button">核对</button>
           <button id="image-drill-next" class="primary-button dark" type="button" hidden>下一件</button>
         </nav>
@@ -215,7 +228,7 @@
         <div class="quiz-topbar">
           <div>
             <p class="eyebrow">图像考试</p>
-            <h2 id="image-exam-title">认出这一列</h2>
+            <h2 id="image-exam-title">选出违禁品种类</h2>
           </div>
           <button class="exit-button" type="button" data-action="exit-home">暂存并退出</button>
         </div>
@@ -235,14 +248,14 @@
       <section id="image-results-view" class="view" aria-labelledby="image-results-title" hidden>
         <div class="result-hero">
           <p class="eyebrow">图像考试结果</p>
-          <h2 id="image-results-title">这次认图</h2>
+          <h2 id="image-results-title">这次认种类</h2>
           <div class="score-ring"><strong id="image-result-accuracy">0%</strong><span>正确率</span></div>
           <p id="image-result-summary"></p>
         </div>
         <div class="result-heading">
           <div>
             <p class="eyebrow">错题</p>
-            <h3>对照实物和全部列</h3>
+            <h3>对照实物、名称和种类</h3>
           </div>
           <span id="image-result-count" class="answered-pill"></span>
         </div>
@@ -276,6 +289,9 @@
       </section>
     </main>
 
+    <div id="image-lightbox" class="lightbox" hidden>
+      <img id="image-lightbox-img" alt="放大查看">
+    </div>
     <div id="toast" class="toast" aria-live="polite" aria-atomic="true"></div>
   </div>
   <script type="module" src="./app.js"></script>
