@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  buildColumnDrill, buildImageExam, filterItems, gradeColumnSelection, gradeImageExam,
+  buildColumnDrill, buildImageExam, categoryOrder, filterItems, gradeColumnSelection, gradeImageExam,
 } from './image-quiz.js';
 
 function item(id, category, xrays = ['a.jpg']) {
@@ -51,4 +52,35 @@ test('exam uses one x-ray and six photos, without repeating the item', () => {
 test('exam rejects an empty paper and a range that is too small', () => {
   assert.throws(() => buildImageExam(bank, 0), RangeError);
   assert.throws(() => buildImageExam(bank.slice(0, 3), 2), RangeError);
+});
+
+test('category order places 管制器具 after weapons', () => {
+  assert.deepEqual(
+    categoryOrder([{ category: '其他' }, { category: '管制器具' }, { category: '枪支等武器' }]),
+    ['枪支等武器', '管制器具', '其他'],
+  );
+});
+
+test('image bank keeps the original items and adds 管制器具', () => {
+  const source = readFileSync(new URL('./image-bank.js', import.meta.url), 'utf8');
+  const items = JSON.parse(source.replace(/^window\.IMAGE_BANK=/, '').replace(/;?\s*$/, '')).items;
+  assert.equal(items.length, 1012);
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length);
+  assert.equal(items.filter((item) => item.category !== '管制器具').length, 680);
+  const imported = items.filter((item) => item.category === '管制器具');
+  assert.equal(imported.length, 332);
+  assert.equal(imported[0].id, 'i0682');
+  assert.equal(imported.at(-1).id, 'i1013');
+  assert.deepEqual(categoryOrder(items).includes('管制器具'), true);
+  assert.equal(imported.filter((item) => item.machine === '6550').length, 191);
+  assert.equal(imported.filter((item) => item.machine === '8380').length, 141);
+  assert.equal(imported.reduce((sum, item) => sum + item.xrays.length, 0), 1021);
+  for (const item of items) {
+    assert.ok(item.name && !item.name.includes('↑'));
+    assert.equal(existsSync(new URL(`./${item.photo}`, import.meta.url)), true);
+    assert.ok(item.xrays.length > 0);
+    for (const xray of item.xrays) {
+      assert.equal(existsSync(new URL(`./${xray}`, import.meta.url)), true);
+    }
+  }
 });
