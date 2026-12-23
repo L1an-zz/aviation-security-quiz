@@ -1,6 +1,8 @@
 import {
   angleLabel, buildColumnDrill, buildDrillQueue, buildImageExam, categoryOrder, clampDrillIndex,
-  filterItems, gradeColumnSelection, gradeImageExam, isCategoryExam, jumpDrillIndex,
+  filterExamReviews, filterItems, gradeColumnSelection, gradeImageExam, imageWrongIds,
+  imageWrongSourceLabel, isCategoryExam, jumpDrillIndex, migrateImageWrongBook, recordImageWrong,
+  removeImageWrong,
 } from './image-quiz.js';
 
 const STORAGE_KEY = 'securityImageQuizStateV1';
@@ -38,6 +40,7 @@ function createDefaultState() {
     study: { category: 'all', machine: 'all', index: 0, hideName: false },
     drill: { category: 'all', machine: 'all', index: 0, order: 'sequential', ids: [] },
     drillWrongIds: [],
+    wrongBook: {},
     exam: null,
     lastExam: null,
   };
@@ -48,12 +51,14 @@ function loadState(storage) {
     const parsed = JSON.parse(storage.getItem(STORAGE_KEY) || 'null');
     if (!parsed || parsed.version !== 1) return createDefaultState();
     const defaults = createDefaultState();
+    const wrongBook = migrateImageWrongBook(parsed);
     return {
       ...defaults,
       ...parsed,
       study: { ...defaults.study, ...(parsed.study || {}) },
       drill: { ...defaults.drill, ...(parsed.drill || {}), ids: Array.isArray(parsed.drill?.ids) ? parsed.drill.ids : [] },
-      drillWrongIds: Array.isArray(parsed.drillWrongIds) ? parsed.drillWrongIds : [],
+      wrongBook,
+      drillWrongIds: imageWrongIds(wrongBook),
       exam: isCategoryExam(parsed.exam) ? parsed.exam : null,
     };
   } catch {
@@ -86,6 +91,8 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
   let drillPool = [];
   let drillQueue = [];
   let lastReport = null;
+  let imageReviewFilter = 'wrong';
+  let wrongPractice = null;
   const drillCache = new Map();
 
   function whenBankReady(action) {
@@ -102,6 +109,7 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
   }
 
   function persist() {
+    state.drillWrongIds = imageWrongIds(state.wrongBook);
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -146,12 +154,15 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
     const scoped = filterItems(bank, studyScope());
     const learned = Math.min(state.study.index, scoped.length);
     const drillAt = Math.min(state.drill.index + 1, Math.max(scoped.length, 1));
+    const wrongCount = imageWrongIds(state.wrongBook).filter((id) => byId.has(id)).length;
+    $('image-wrong-count').textContent = String(wrongCount);
+    $('image-wrong-review-button').disabled = wrongCount === 0;
     $('image-study-summary').textContent = scoped.length
-      ? `当前范围 ${scoped.length} 件。上次看到第 ${learned + 1} 件。列位练习停在第 ${drillAt} 件。列位错题 ${state.drillWrongIds.length} 件。`
+      ? `当前范围 ${scoped.length} 件。上次看到第 ${learned + 1} 件。列位练习停在第 ${drillAt} 件。复习错题 ${wrongCount} 件。`
       : '这个范围没有可学习的物品。';
     $('image-exam-summary').textContent = state.lastExam
-      ? `最近一次：${state.lastExam.correctCount}/${state.lastExam.totalCount} 题正确，正确率 ${state.lastExam.accuracy}%。`
-      : '还没有图像考试记录。';
+      ? `最近一次：${state.lastExam.correctCount}/${state.lastExam.totalCount} 题正确，正确率 ${state.lastExam.accuracy}%。复习错题 ${wrongCount} 件。`
+      : `还没有图像考试记录。复习错题 ${wrongCount} 件。`;
     $('image-resume-exam-button').hidden = !state.exam;
     const available = filterItems(bank, examScope()).length;
     const input = $('image-exam-count');
@@ -359,10 +370,9 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
       return;
     }
     const result = gradeColumnSelection(drill.answerKeys, drill.selected);
-    const wrong = new Set(state.drillWrongIds);
-    if (result.correct) wrong.delete(drill.itemId);
-    else wrong.add(drill.itemId);
-    state.drillWrongIds = [...wrong];
+    if (result.correct) state.wrongBook = removeImageWrong(state.wrongBook, drill.itemId);
+    else state.wrongBook = recordImageWrong(state.wrongBook, drill.itemId, 'drill');
+    state.drillWrongIds = imageWrongIds(state.wrongBook);
     drill.checked = true;
     drillCache.set(drill.itemId, { ...drill, selected: [...drill.selected] });
     persist();
@@ -467,32 +477,61 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
     const unanswered = state.exam.questions.filter((_, index) => !state.exam.answers[String(index)]).length;
     if (unanswered && !window.confirm(`还有 ${unanswered} 道题未作答，确定交卷吗？`)) return;
     lastReport = gradeImageExam(state.exam.questions, state.exam.answers);
+    for (const review of lastReport.reviews) {
+      if (!review.correct) state.wrongBook = recordImageWrong(state.wrongBook, review.question.itemId, 'exam');
+    }
+    state.drillWrongIds = imageWrongIds(state.wrongBook);
     state.lastExam = {
       correctCount: lastReport.correctCount,
       totalCount: lastReport.totalCount,
       accuracy: lastReport.accuracy,
+      questions: state.exam.questions,
+      answers: { ...state.exam.answers },
     };
     state.exam = null;
     persist();
+    imageReviewFilter = 'wrong';
     renderResults(lastReport);
     showView('image-results-view');
+  }
+
+  function setImageReviewFilter(filter) {
+    imageReviewFilter = filter === 'correct' ? 'correct' : 'wrong';
+    $('image-review-wrong').classList.toggle('active', imageReviewFilter === 'wrong');
+    $('image-review-correct').classList.toggle('active', imageReviewFilter === 'correct');
+    $('image-review-wrong').setAttribute('aria-selected', String(imageReviewFilter === 'wrong'));
+    $('image-review-correct').setAttribute('aria-selected', String(imageReviewFilter === 'correct'));
+    if (lastReport) renderResults(lastReport);
   }
 
   function renderResults(report) {
     $('image-result-accuracy').textContent = `${report.accuracy}%`;
     $('image-result-summary').textContent = `答对 ${report.correctCount}/${report.totalCount} 题。`;
-    $('image-result-count').textContent = `${report.mistakes.length} 道错题`;
-    $('image-results-container').innerHTML = report.mistakes.length
-      ? report.mistakes.map((mistake) => mistakeMarkup(mistake)).join('')
-      : '<div class="empty-state"><strong>全部答对</strong><p>这次没有认错种类的 X 光。</p></div>';
+    const reviews = filterExamReviews(report, imageReviewFilter);
+    const showingCorrect = imageReviewFilter === 'correct';
+    $('image-result-eyebrow').textContent = showingCorrect ? '正确题目回查' : '错题回查';
+    $('image-result-heading').textContent = '对照实物、名称和种类';
+    $('image-result-count').textContent = showingCorrect ? `${reviews.length} 道正确题` : `${reviews.length} 道错题`;
+    $('image-review-wrong-book-button').disabled = imageWrongIds(state.wrongBook).filter((id) => byId.has(id)).length === 0;
+    if (!reviews.length) {
+      $('image-results-container').innerHTML = showingCorrect
+        ? '<div class="empty-state"><strong>本次暂无答对题目</strong><p>可以先回看错题，或返回后再考一次。</p></div>'
+        : '<div class="empty-state"><strong>本次全部答对，没有错题</strong><p>可以切换到正确题目回查，或返回后再考一次。</p></div>';
+      return;
+    }
+    $('image-results-container').innerHTML = reviews.map((review) => reviewMarkup(review)).join('');
   }
 
-  function mistakeMarkup(mistake) {
-    const item = byId.get(mistake.question.itemId);
-    const selected = mistake.selected || '未作答';
-    return `<article class="mistake-card">
-      <span class="type-badge">${escapeHtml(item.category)} · ${mistake.selected ? '选错种类' : '未作答'}</span>
-      <h4>${mistake.index + 1}. ${escapeHtml(item.name)}</h4>
+  function reviewMarkup(review) {
+    const item = byId.get(review.question.itemId);
+    if (!item) return '';
+    const selected = review.selected || '未作答';
+    const status = review.correct ? 'correct' : 'wrong';
+    const statusText = review.correct ? '正确' : (review.selected ? '选错种类' : '未作答');
+    return `<article class="mistake-card is-${status}">
+      <span class="type-badge">${escapeHtml(item.category)} · ${statusText}</span>
+      <span class="status-pill ${status}">${review.correct ? '正确' : '错误'}</span>
+      <h4>${review.index + 1}. ${escapeHtml(item.name)}</h4>
       <div class="shot-layout">
         <figure class="shot photo-shot">
           <img decoding="async" loading="lazy" class="zoomable" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
@@ -501,10 +540,167 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
         <div class="exam-xray-row" data-count="${item.xrays.length}">${xrayFigures(item, { zoomable: true, lazy: true })}</div>
       </div>
       <div class="answer-compare">
-        <div class="answer-box wrong"><strong>你的选择</strong><br>${escapeHtml(selected)}</div>
+        <div class="answer-box ${review.correct ? 'correct' : 'wrong'}"><strong>你的选择</strong><br>${escapeHtml(selected)}</div>
         <div class="answer-box correct"><strong>正确种类</strong><br>${escapeHtml(item.category)}</div>
       </div>
     </article>`;
+  }
+
+  function currentWrongIds() {
+    return imageWrongIds(state.wrongBook).filter((id) => byId.has(id));
+  }
+
+  function renderWrongBook() {
+    const ids = currentWrongIds();
+    $('image-wrong-summary').textContent = ids.length
+      ? `共 ${ids.length} 件。图像考试和列位练习里答错的物品都在这里，可按错题重做或对照复盘。`
+      : '当前没有图像错题。图像考试或列位练习答错后会出现在这里。';
+    $('image-wrong-practice-start').disabled = ids.length === 0;
+    $('image-wrong-clear').disabled = ids.length === 0;
+    $('image-wrong-list').innerHTML = ids.length
+      ? ids.map((id) => wrongCardMarkup(id)).join('')
+      : '<div class="empty-state"><strong>错题本是空的</strong><p>先去做图像考试或列位练习，答错的物品会自动归总。</p></div>';
+  }
+
+  function wrongCardMarkup(id) {
+    const item = byId.get(id);
+    const meta = state.wrongBook[id] ?? { sources: [], wrongCount: 1 };
+    return `<article class="mistake-card" data-wrong-id="${escapeHtml(id)}">
+      <span class="type-badge">${escapeHtml(item.category)}</span>
+      <h4>${escapeHtml(item.name)}</h4>
+      <p class="wrong-meta"><span>来源：${escapeHtml(imageWrongSourceLabel(meta.sources))}</span><span>错题次数 ${meta.wrongCount}</span></p>
+      <div class="shot-layout">
+        <figure class="shot photo-shot">
+          <img decoding="async" loading="lazy" class="zoomable" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
+          <figcaption>实物原图</figcaption>
+        </figure>
+        <div class="exam-xray-row" data-count="${item.xrays.length}">${xrayFigures(item, { zoomable: true, lazy: true })}</div>
+      </div>
+      <div class="wrong-card-actions">
+        <button class="primary-button" type="button" data-wrong-practice="${escapeHtml(id)}">重做这件</button>
+        <button class="secondary-button" type="button" data-wrong-remove="${escapeHtml(id)}">移出错题本</button>
+      </div>
+    </article>`;
+  }
+
+  function openWrongBook() {
+    renderWrongBook();
+    showView('image-wrong-view');
+  }
+
+  function startWrongPractice(ids) {
+    const queue = (ids ?? currentWrongIds()).filter((id) => byId.has(id));
+    if (!queue.length) {
+      showToast('当前没有可复习的图像错题。');
+      return;
+    }
+    wrongPractice = { ids: queue, index: 0, selected: '', checked: false };
+    renderWrongPractice();
+    showView('image-wrong-practice-view');
+  }
+
+  function renderWrongPractice() {
+    const item = byId.get(wrongPractice.ids[wrongPractice.index]);
+    if (!item) return;
+    const categories = examCategories();
+    const options = categories.map((category) => `
+      <label class="category-choice">
+        <input type="radio" name="image-wrong-option" value="${escapeHtml(category)}" ${wrongPractice.selected === category ? 'checked' : ''} ${wrongPractice.checked ? 'disabled' : ''}>
+        <span>${escapeHtml(category)}</span>
+      </label>`).join('');
+    $('image-wrong-practice-progress').textContent = `第 ${wrongPractice.index + 1} / 共 ${wrongPractice.ids.length} 件`;
+    $('image-wrong-practice-bar').style.width = `${((wrongPractice.index + 1) / wrongPractice.ids.length) * 100}%`;
+    const reveal = wrongPractice.checked ? `
+      <h3 class="item-name">${escapeHtml(item.name)}</h3>
+      <div class="shot-layout">
+        <figure class="shot photo-shot">
+          <img decoding="async" class="zoomable" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)} 实物原图">
+          <figcaption>实物原图</figcaption>
+        </figure>
+        <div class="exam-xray-row" data-count="${item.xrays.length}">${xrayFigures(item, { zoomable: true })}</div>
+      </div>` : `
+      <h3 class="item-name">这些 X 光属于哪一类违禁品？</h3>
+      <p class="drill-prompt">对照正放、直放、斜放等角度，选出种类。点图可以看大图。</p>
+      <div class="exam-xray-row" data-count="${item.xrays.length}">${xrayFigures(item, { zoomable: true })}</div>`;
+    $('image-wrong-practice-card').innerHTML = `
+      <div class="question-meta"><span class="type-badge">错题复习</span><span class="question-number">${item.xrays.length} 个角度</span></div>
+      ${reveal}
+      <div class="category-grid">${options}</div>`;
+    if (!wrongPractice.checked) {
+      for (const input of $('image-wrong-practice-card').querySelectorAll('input')) {
+        input.addEventListener('change', () => {
+          wrongPractice.selected = input.value;
+        });
+      }
+    }
+    const feedback = $('image-wrong-practice-feedback');
+    feedback.hidden = !wrongPractice.checked;
+    if (wrongPractice.checked) {
+      const correct = wrongPractice.selected === item.category;
+      feedback.className = `feedback ${correct ? '' : 'incorrect'}`;
+      feedback.innerHTML = correct
+        ? `<strong>回答正确</strong><span>正确种类：${escapeHtml(item.category)}。可以移出错题本，或留着下次再练。</span>`
+        : `<strong>选择错误</strong><span>你的选择：${escapeHtml(wrongPractice.selected || '未作答')}<br>正确种类：${escapeHtml(item.category)}</span>`;
+    }
+    $('image-wrong-practice-prev').disabled = wrongPractice.index === 0;
+    $('image-wrong-practice-check').hidden = wrongPractice.checked;
+    $('image-wrong-practice-remove').hidden = !(wrongPractice.checked && wrongPractice.selected === item.category);
+    $('image-wrong-practice-next').hidden = !wrongPractice.checked;
+    $('image-wrong-practice-next').textContent = wrongPractice.index === wrongPractice.ids.length - 1 ? '完成复习' : '下一件';
+  }
+
+  function checkWrongPractice() {
+    if (!wrongPractice || wrongPractice.checked) return;
+    if (!wrongPractice.selected) {
+      showToast('请先选择种类。');
+      return;
+    }
+    const item = byId.get(wrongPractice.ids[wrongPractice.index]);
+    wrongPractice.checked = true;
+    if (wrongPractice.selected !== item.category) {
+      state.wrongBook = recordImageWrong(state.wrongBook, item.id, 'exam');
+      state.drillWrongIds = imageWrongIds(state.wrongBook);
+      persist();
+    }
+    renderWrongPractice();
+  }
+
+  function moveWrongPractice(delta) {
+    if (!wrongPractice) return;
+    const next = wrongPractice.index + delta;
+    if (next >= wrongPractice.ids.length) {
+      wrongPractice = null;
+      openWrongBook();
+      refreshHome();
+      return;
+    }
+    wrongPractice.index = Math.max(0, next);
+    wrongPractice.selected = '';
+    wrongPractice.checked = false;
+    renderWrongPractice();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function removeWrongItem(id) {
+    state.wrongBook = removeImageWrong(state.wrongBook, id);
+    state.drillWrongIds = imageWrongIds(state.wrongBook);
+    persist();
+    if (wrongPractice) {
+      wrongPractice.ids = wrongPractice.ids.filter((itemId) => itemId !== id);
+      if (!wrongPractice.ids.length) {
+        wrongPractice = null;
+        openWrongBook();
+        refreshHome();
+        return;
+      }
+      wrongPractice.index = Math.min(wrongPractice.index, wrongPractice.ids.length - 1);
+      wrongPractice.selected = '';
+      wrongPractice.checked = false;
+      renderWrongPractice();
+      return;
+    }
+    renderWrongBook();
+    refreshHome();
   }
 
   function openLightbox(src, alt) {
@@ -523,6 +719,8 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
   function clearRecords() {
     state = createDefaultState();
     drillCache.clear();
+    lastReport = null;
+    wrongPractice = null;
     try { storage.removeItem(STORAGE_KEY); } catch { /* in-memory reset still applies */ }
     refreshHome();
   }
@@ -530,6 +728,37 @@ export function initImageTraining({ storage, showToast, showView, bankPromise })
   $('image-study-start').addEventListener('click', whenBankReady(() => startStudy(false)));
   $('image-study-continue').addEventListener('click', whenBankReady(() => startStudy(true)));
   $('image-drill-start').addEventListener('click', whenBankReady(startDrill));
+  $('image-wrong-review-button').addEventListener('click', whenBankReady(openWrongBook));
+  $('image-wrong-practice-start').addEventListener('click', () => startWrongPractice());
+  $('image-wrong-clear').addEventListener('click', () => {
+    if (!currentWrongIds().length) return;
+    if (!window.confirm('确定清空图像错题本吗？学习和考试记录会保留。')) return;
+    state.wrongBook = {};
+    persist();
+    renderWrongBook();
+    refreshHome();
+    showToast('图像错题本已清空。');
+  });
+  $('image-wrong-list').addEventListener('click', (event) => {
+    const practiceId = event.target.closest('[data-wrong-practice]')?.dataset.wrongPractice;
+    const removeId = event.target.closest('[data-wrong-remove]')?.dataset.wrongRemove;
+    if (practiceId) startWrongPractice([practiceId]);
+    if (removeId) removeWrongItem(removeId);
+  });
+  $('image-wrong-practice-exit').addEventListener('click', () => {
+    wrongPractice = null;
+    openWrongBook();
+  });
+  $('image-wrong-practice-prev').addEventListener('click', () => moveWrongPractice(-1));
+  $('image-wrong-practice-check').addEventListener('click', checkWrongPractice);
+  $('image-wrong-practice-remove').addEventListener('click', () => {
+    if (!wrongPractice) return;
+    removeWrongItem(wrongPractice.ids[wrongPractice.index]);
+  });
+  $('image-wrong-practice-next').addEventListener('click', () => moveWrongPractice(1));
+  $('image-review-wrong').addEventListener('click', () => setImageReviewFilter('wrong'));
+  $('image-review-correct').addEventListener('click', () => setImageReviewFilter('correct'));
+  $('image-review-wrong-book-button').addEventListener('click', whenBankReady(openWrongBook));
   $('image-study-prev').addEventListener('click', () => moveStudy(-1));
   $('image-study-next').addEventListener('click', () => moveStudy(1));
   $('image-hide-name').addEventListener('click', () => {

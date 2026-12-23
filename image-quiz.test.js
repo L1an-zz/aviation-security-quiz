@@ -3,7 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   angleLabel, buildColumnDrill, buildDrillQueue, buildImageExam, categoryOrder, clampDrillIndex,
-  filterItems, gradeColumnSelection, gradeImageExam, isCategoryExam, jumpDrillIndex,
+  filterExamReviews, filterItems, gradeColumnSelection, gradeImageExam, imageWrongIds,
+  imageWrongSourceLabel, isCategoryExam, jumpDrillIndex, migrateImageWrongBook, recordImageWrong,
+  removeImageWrong,
 } from './image-quiz.js';
 
 function item(id, category, xrays = ['a.jpg']) {
@@ -94,8 +96,29 @@ test('exam asks for a category and keeps every item once', () => {
   assert.equal(report.mistakes[0].question, questions[1]);
   assert.equal(report.mistakes[0].selected, 'missing');
   assert.equal(report.mistakes[1].selected, null);
+  assert.equal(report.reviews.length, 3);
+  assert.equal(report.corrects.length, 1);
+  assert.equal(report.reviews[0].correct, true);
+  assert.deepEqual(filterExamReviews(report, 'wrong').map((review) => review.index), [1, 2]);
+  assert.deepEqual(filterExamReviews(report, 'correct').map((review) => review.index), [0]);
   assert.equal(isCategoryExam({ questions }), true);
   assert.equal(isCategoryExam({ questions: [{ itemId: 'a', xrayIndex: 0, optionIds: ['a'] }] }), false);
+});
+
+test('image wrong book migrates old drill mistakes and records exam plus drill sources', () => {
+  const migrated = migrateImageWrongBook({ drillWrongIds: ['a', 'b'] });
+  assert.deepEqual(imageWrongIds(migrated).sort(), ['a', 'b']);
+  assert.deepEqual(migrated.a.sources, ['drill']);
+  assert.equal(migrated.a.wrongCount, 1);
+
+  let book = recordImageWrong(migrated, 'a', 'exam');
+  assert.deepEqual(book.a.sources, ['drill', 'exam']);
+  assert.equal(book.a.wrongCount, 2);
+  book = recordImageWrong(book, 'c', 'exam');
+  assert.equal(imageWrongSourceLabel(book.c.sources), '图像考试');
+  book = removeImageWrong(book, 'b');
+  assert.equal(book.b, undefined);
+  assert.deepEqual(migrateImageWrongBook({ wrongBook: book, drillWrongIds: ['b'] }).b.sources, ['drill']);
 });
 
 test('exam rejects an empty paper, an oversized paper, and a single category', () => {

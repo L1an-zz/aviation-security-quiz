@@ -30,7 +30,7 @@ export function analyzeMistake(question, selected) {
   return { ...result, kind, missed, extra };
 }
 
-function shuffled(items, random) {
+export function shuffled(items, random = Math.random) {
   const result = [...items];
   for (let index = result.length - 1; index > 0; index -= 1) {
     const swapIndex = Math.floor(random() * (index + 1));
@@ -67,21 +67,24 @@ function accuracy(correctCount, totalCount) {
 export function gradeExam(questions, answers) {
   const byType = Object.fromEntries(TYPES.map((type) => [type, { correctCount: 0, totalCount: 0, accuracy: 0 }]));
   const mistakes = [];
+  const reviews = [];
   let correctCount = 0;
   let score = 0;
   let maxScore = 0;
 
   for (const question of questions) {
-    const result = gradeQuestion(question, answers[question.id] ?? []);
+    const selected = answers[question.id] ?? [];
+    const analysis = analyzeMistake(question, selected);
     const points = Number(question.score) || 0;
     maxScore += points;
     byType[question.type].totalCount += 1;
-    if (result.correct) {
+    reviews.push({ question, ...analysis });
+    if (analysis.correct) {
       correctCount += 1;
       score += points;
       byType[question.type].correctCount += 1;
     } else {
-      mistakes.push({ question, ...analyzeMistake(question, answers[question.id] ?? []) });
+      mistakes.push({ question, ...analysis });
     }
   }
 
@@ -96,6 +99,30 @@ export function gradeExam(questions, answers) {
     accuracy: accuracy(correctCount, questions.length),
     byType,
     mistakes,
+    reviews,
+    corrects: reviews.filter((review) => review.correct),
   };
+}
+
+export function filterExamReviews(report, filter = 'wrong') {
+  const reviews = Array.isArray(report?.reviews) ? report.reviews : [];
+  if (filter === 'correct') return reviews.filter((review) => review.correct);
+  return reviews.filter((review) => !review.correct);
+}
+
+export function buildStudyQueue(questions, { order = 'sequential', random = Math.random } = {}) {
+  const ids = questions.map((question) => question.id);
+  return order === 'shuffle' ? shuffled(ids, random) : ids;
+}
+
+export function clampStudyIndex(index, length) {
+  if (!Number.isInteger(length) || length <= 0) return 0;
+  const value = Number(index);
+  if (!Number.isInteger(value)) return 0;
+  return Math.min(Math.max(value, 0), length - 1);
+}
+
+export function jumpStudyIndex(position, length) {
+  return clampStudyIndex(Number(position) - 1, length);
 }
 
