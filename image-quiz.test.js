@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildColumnDrill, buildImageExam, filterItems, gradeColumnSelection, gradeImageExam,
+  angleLabel, buildColumnDrill, buildDrillQueue, buildImageExam, categoryOrder, clampDrillIndex,
+  filterItems, gradeColumnSelection, gradeImageExam, isCategoryExam, jumpDrillIndex,
 } from './image-quiz.js';
 
 function item(id, category, xrays = ['a.jpg']) {
@@ -23,6 +24,12 @@ test('filter keeps category and machine', () => {
   assert.deepEqual(filterItems(bank, { machine: '8380' }), []);
 });
 
+test('categoryOrder reads native categories and appends new ones', () => {
+  assert.deepEqual(categoryOrder(bank), ['弹药', '工具', '火种']);
+  const withControl = [...bank, item('z', '管制器具')];
+  assert.deepEqual(categoryOrder(withControl), ['弹药', '工具', '火种', '管制器具']);
+});
+
 test('column drill answer is exactly that item’s x-rays', () => {
   const drill = buildColumnDrill(bank[0], bank, () => 0.1);
   assert.deepEqual(drill.answerKeys, ['a:0', 'a:1']);
@@ -31,24 +38,67 @@ test('column drill answer is exactly that item’s x-rays', () => {
   assert.equal(gradeColumnSelection(drill.answerKeys, ['a:0', 'a:1', 'b:0']).correct, false);
 });
 
-test('exam uses one x-ray and six photos, without repeating the item', () => {
-  const questions = buildImageExam(bank, 2, () => 0.2);
-  assert.equal(questions.length, 2);
-  assert.equal(new Set(questions.map((question) => question.itemId)).size, 2);
-  for (const question of questions) {
-    assert.equal(question.optionIds.length, 6);
-    assert.equal(new Set(question.optionIds).size, 6);
-    assert.ok(question.optionIds.includes(question.itemId));
-    const source = bank.find((entry) => entry.id === question.itemId);
-    assert.ok(question.xrayIndex >= 0 && question.xrayIndex < source.xrays.length);
-  }
-  const report = gradeImageExam(questions, { 0: questions[0].itemId, 1: 'missing' });
-  assert.equal(report.correctCount, 1);
-  assert.equal(report.mistakes.length, 1);
-  assert.equal(report.mistakes[0].question, questions[1]);
+test('sequential drill queue keeps bank order without repeats', () => {
+  const queue = buildDrillQueue(bank, { order: 'sequential' });
+  assert.deepEqual(queue, ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+  assert.equal(new Set(queue).size, queue.length);
 });
 
-test('exam rejects an empty paper and a range that is too small', () => {
+test('shuffle drill queue is one non-repeating round', () => {
+  const queue = buildDrillQueue(bank, { order: 'shuffle', random: () => 0.2 });
+  assert.equal(queue.length, bank.length);
+  assert.equal(new Set(queue).size, bank.length);
+  assert.deepEqual([...queue].sort(), bank.map((entry) => entry.id).sort());
+});
+
+test('slider jump maps 1-based position onto the queue', () => {
+  assert.equal(jumpDrillIndex(1, 7), 0);
+  assert.equal(jumpDrillIndex(4, 7), 3);
+  assert.equal(jumpDrillIndex(7, 7), 6);
+  assert.equal(jumpDrillIndex(99, 7), 6);
+  assert.equal(jumpDrillIndex(0, 7), 0);
+  assert.equal(clampDrillIndex(-2, 7), 0);
+  assert.equal(clampDrillIndex(3, 0), 0);
+});
+
+test('three x-rays are labeled as the training angles', () => {
+  assert.equal(angleLabel(0, 3), '正放');
+  assert.equal(angleLabel(1, 3), '直放');
+  assert.equal(angleLabel(2, 3), '斜放');
+  assert.equal(angleLabel(0, 2), '第 1 列');
+  assert.equal(angleLabel(3, 4), '第 4 列');
+});
+
+test('exam asks for a category and keeps every item once', () => {
+  const extra = [...bank, item('z', '管制器具', ['z1.jpg', 'z2.jpg', 'z3.jpg'])];
+  const questions = buildImageExam(bank, 3, () => 0.2, extra);
+  assert.equal(questions.length, 3);
+  assert.equal(new Set(questions.map((question) => question.itemId)).size, 3);
+  const options = categoryOrder(extra);
+  assert.ok(options.includes('管制器具'));
+  assert.equal(options.length, 4);
+  for (const question of questions) {
+    const source = bank.find((entry) => entry.id === question.itemId);
+    assert.equal(question.category, source.category);
+    assert.equal(question.optionIds, undefined);
+    assert.equal(question.xrayIndex, undefined);
+    assert.ok(source.xrays.length >= 1);
+  }
+  const report = gradeImageExam(questions, {
+    0: questions[0].category,
+    1: 'missing',
+  });
+  assert.equal(report.correctCount, 1);
+  assert.equal(report.mistakes.length, 2);
+  assert.equal(report.mistakes[0].question, questions[1]);
+  assert.equal(report.mistakes[0].selected, 'missing');
+  assert.equal(report.mistakes[1].selected, null);
+  assert.equal(isCategoryExam({ questions }), true);
+  assert.equal(isCategoryExam({ questions: [{ itemId: 'a', xrayIndex: 0, optionIds: ['a'] }] }), false);
+});
+
+test('exam rejects an empty paper, an oversized paper, and a single category', () => {
   assert.throws(() => buildImageExam(bank, 0), RangeError);
-  assert.throws(() => buildImageExam(bank.slice(0, 3), 2), RangeError);
+  assert.throws(() => buildImageExam(bank, 8), RangeError);
+  assert.throws(() => buildImageExam(bank.filter((entry) => entry.category === '工具'), 2), RangeError);
 });
