@@ -1,4 +1,4 @@
-const CACHE = 'security-quiz-v3';
+const CACHE = 'security-quiz-v4';
 const SHELL = [
   './index.html',
   './styles.css',
