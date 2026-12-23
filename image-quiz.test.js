@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   angleLabel, buildColumnDrill, buildDrillQueue, buildImageExam, categoryOrder, clampDrillIndex,
@@ -27,7 +28,7 @@ test('filter keeps category and machine', () => {
 test('categoryOrder reads native categories and appends new ones', () => {
   assert.deepEqual(categoryOrder(bank), ['弹药', '工具', '火种']);
   const withControl = [...bank, item('z', '管制器具')];
-  assert.deepEqual(categoryOrder(withControl), ['弹药', '工具', '火种', '管制器具']);
+  assert.deepEqual(categoryOrder(withControl), ['弹药', '管制器具', '工具', '火种']);
 });
 
 test('column drill answer is exactly that item’s x-rays', () => {
@@ -101,4 +102,35 @@ test('exam rejects an empty paper, an oversized paper, and a single category', (
   assert.throws(() => buildImageExam(bank, 0), RangeError);
   assert.throws(() => buildImageExam(bank, 8), RangeError);
   assert.throws(() => buildImageExam(bank.filter((entry) => entry.category === '工具'), 2), RangeError);
+});
+
+test('category order places 管制器具 after weapons', () => {
+  assert.deepEqual(
+    categoryOrder([{ category: '其他' }, { category: '管制器具' }, { category: '枪支等武器' }]),
+    ['枪支等武器', '管制器具', '其他'],
+  );
+});
+
+test('image bank keeps the original items and adds 管制器具', () => {
+  const source = readFileSync(new URL('./image-bank.js', import.meta.url), 'utf8');
+  const items = JSON.parse(source.replace(/^window\.IMAGE_BANK=/, '').replace(/;?\s*$/, '')).items;
+  assert.equal(items.length, 1012);
+  assert.equal(new Set(items.map((item) => item.id)).size, items.length);
+  assert.equal(items.filter((item) => item.category !== '管制器具').length, 680);
+  const imported = items.filter((item) => item.category === '管制器具');
+  assert.equal(imported.length, 332);
+  assert.equal(imported[0].id, 'i0682');
+  assert.equal(imported.at(-1).id, 'i1013');
+  assert.deepEqual(categoryOrder(items).includes('管制器具'), true);
+  assert.equal(imported.filter((item) => item.machine === '6550').length, 191);
+  assert.equal(imported.filter((item) => item.machine === '8380').length, 141);
+  assert.equal(imported.reduce((sum, item) => sum + item.xrays.length, 0), 1021);
+  for (const item of items) {
+    assert.ok(item.name && !item.name.includes('↑'));
+    assert.equal(existsSync(new URL(`./${item.photo}`, import.meta.url)), true);
+    assert.ok(item.xrays.length > 0);
+    for (const xray of item.xrays) {
+      assert.equal(existsSync(new URL(`./${xray}`, import.meta.url)), true);
+    }
+  }
 });
