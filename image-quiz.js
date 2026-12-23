@@ -1,4 +1,4 @@
-const CATEGORY_ORDER = ['弹药', '枪支等武器', '管制器具', '钝器', '锐器', '工具', '火种', '烟火制品', '危险物品', '高危爆炸品', '其他'];
+const CATEGORY_ORDER = ['弹药', '枪支等武器', '管制器具', '钝器', '锐器', '工具', '火种', '烟火制品', '危险物品', '爆炸品', '高危爆炸品', '其他'];
 
 export function categoryOrder(items) {
   const present = new Set(items.map((item) => item.category));

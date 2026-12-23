@@ -111,12 +111,19 @@ test('category order places 管制器具 after weapons', () => {
   );
 });
 
-test('image bank keeps the original items and adds 管制器具', () => {
+test('category order places 爆炸品 before 高危爆炸品', () => {
+  assert.deepEqual(
+    categoryOrder([{ category: '其他' }, { category: '高危爆炸品' }, { category: '爆炸品' }, { category: '烟火制品' }]),
+    ['烟火制品', '爆炸品', '高危爆炸品', '其他'],
+  );
+});
+
+test('image bank keeps the original items and adds 管制器具 and 爆炸品', () => {
   const source = readFileSync(new URL('./image-bank.js', import.meta.url), 'utf8');
   const items = JSON.parse(source.replace(/^window\.IMAGE_BANK=/, '').replace(/;?\s*$/, '')).items;
-  assert.equal(items.length, 1012);
+  assert.equal(items.length, 1158);
   assert.equal(new Set(items.map((item) => item.id)).size, items.length);
-  assert.equal(items.filter((item) => item.category !== '管制器具').length, 680);
+  assert.equal(items.filter((item) => item.category !== '管制器具' && item.category !== '爆炸品').length, 680);
   const imported = items.filter((item) => item.category === '管制器具');
   assert.equal(imported.length, 332);
   assert.equal(imported[0].id, 'i0682');
@@ -125,8 +132,18 @@ test('image bank keeps the original items and adds 管制器具', () => {
   assert.equal(imported.filter((item) => item.machine === '6550').length, 191);
   assert.equal(imported.filter((item) => item.machine === '8380').length, 141);
   assert.equal(imported.reduce((sum, item) => sum + item.xrays.length, 0), 1021);
+  const explosives = items.filter((item) => item.category === '爆炸品');
+  assert.equal(explosives.length, 146);
+  assert.equal(explosives[0].id, 'i1014');
+  assert.equal(explosives.at(-1).id, 'i1159');
+  assert.equal(explosives.filter((item) => item.machine === '6550').length, 70);
+  assert.equal(explosives.filter((item) => item.machine === '8380').length, 76);
+  assert.equal(explosives.reduce((sum, item) => sum + item.xrays.length, 0), 452);
+  assert.equal(items.filter((item) => item.category === '高危爆炸品').length, 7);
+  assert.deepEqual(categoryOrder(items).includes('爆炸品'), true);
+  assert.ok(categoryOrder(items).indexOf('爆炸品') < categoryOrder(items).indexOf('高危爆炸品'));
   for (const item of items) {
-    assert.ok(item.name && !item.name.includes('↑'));
+    assert.ok(item.name && !item.name.includes('↑') && !item.name.includes('↓'));
     assert.equal(existsSync(new URL(`./${item.photo}`, import.meta.url)), true);
     assert.ok(item.xrays.length > 0);
     for (const xray of item.xrays) {
