@@ -55,6 +55,7 @@
                 <button id="image-study-start" class="primary-button" type="button">开始学习</button>
                 <button id="image-study-continue" class="secondary-button" type="button">继续上次</button>
                 <button id="image-drill-start" class="secondary-button" type="button">列位练习</button>
+                <button id="image-wrong-review-button" class="secondary-button" type="button" disabled>复习错题 <span id="image-wrong-count">0</span></button>
               </div>
             </article>
             <article class="mode-card exam-card">
@@ -93,7 +94,7 @@
             <span class="card-index">03</span>
             <p class="eyebrow">学习模式</p>
             <h2>逐题学习，立即核对</h2>
-            <p>按原题号顺序学习，提交答案后立即显示正确答案和选择差异。</p>
+            <p>默认按原题号顺序学习，也可改成随机不重复。提交答案后立即显示正确答案和选择差异，进度条可拖动跳题。</p>
             <label for="study-filter-select">学习范围</label>
             <select id="study-filter-select">
               <option value="all">全部题型（2716 题）</option>
@@ -101,11 +102,17 @@
               <option value="multi">多选题（1470 题）</option>
               <option value="judge">判断题（632 题）</option>
             </select>
+            <label for="study-order-select">出题顺序</label>
+            <select id="study-order-select">
+              <option value="sequential">按题目顺序</option>
+              <option value="shuffle">随机不重复</option>
+            </select>
             <div class="button-row">
               <button id="study-mode-button" class="primary-button" type="button">开始学习</button>
               <button id="continue-study-button" class="secondary-button" type="button">继续上次</button>
+              <button id="wrong-study-button" class="secondary-button" type="button">复习错题 <span id="wrong-count">0</span></button>
             </div>
-            <button id="wrong-study-button" class="text-button" type="button">复习错题 <span id="wrong-count">0</span></button>
+            <button id="clear-theory-wrong-button" class="text-button" type="button">清空理论错题本</button>
           </article>
 
           <article class="mode-card exam-card">
@@ -145,12 +152,24 @@
           <button class="exit-button" type="button" data-action="exit-home">退出学习</button>
         </div>
         <div class="progress-track"><span id="study-progress-bar"></span></div>
-        <p id="study-progress-text" class="progress-text"></p>
+        <div class="drill-toolbar">
+          <p id="study-progress-text" class="progress-text"></p>
+          <label class="drill-order">出题
+            <select id="study-order">
+              <option value="sequential">按题目顺序</option>
+              <option value="shuffle">随机不重复</option>
+            </select>
+          </label>
+        </div>
+        <label class="drill-slider-label" for="study-slider">拖动跳到指定序号
+          <input id="study-slider" type="range" min="1" max="1" value="1">
+        </label>
         <article id="study-question-card" class="question-card"></article>
         <div id="study-feedback" class="feedback" aria-live="polite" hidden></div>
         <nav class="quiz-actions" aria-label="学习题目导航">
           <button id="study-prev-button" class="secondary-button" type="button">上一题</button>
           <button id="study-check-button" class="primary-button" type="button">查看答案</button>
+          <button id="study-remove-wrong-button" class="secondary-button" type="button" hidden>移出错题本</button>
           <button id="study-next-button" class="primary-button dark" type="button" disabled>下一题</button>
         </nav>
       </section>
@@ -252,17 +271,58 @@
           <div class="score-ring"><strong id="image-result-accuracy">0%</strong><span>正确率</span></div>
           <p id="image-result-summary"></p>
         </div>
+        <div class="review-tabs" role="tablist" aria-label="图像考试回查">
+          <button id="image-review-wrong" class="review-tab active" type="button" role="tab" aria-selected="true">错题回查</button>
+          <button id="image-review-correct" class="review-tab" type="button" role="tab" aria-selected="false">正确题目回查</button>
+        </div>
         <div class="result-heading">
           <div>
-            <p class="eyebrow">错题</p>
-            <h3>对照实物、名称和种类</h3>
+            <p class="eyebrow" id="image-result-eyebrow">错题回查</p>
+            <h3 id="image-result-heading">对照实物、名称和种类</h3>
           </div>
           <span id="image-result-count" class="answered-pill"></span>
         </div>
         <div id="image-results-container" class="mistake-list"></div>
         <div class="result-actions">
+          <button id="image-review-wrong-book-button" class="primary-button" type="button">复习错题</button>
           <button id="image-exam-start-again" class="secondary-button" type="button" data-action="exit-home">返回再考</button>
         </div>
+      </section>
+
+      <section id="image-wrong-view" class="view" aria-labelledby="image-wrong-title" hidden>
+        <div class="quiz-topbar">
+          <div>
+            <p class="eyebrow">图像训练</p>
+            <h2 id="image-wrong-title">复习错题</h2>
+          </div>
+          <button class="exit-button" type="button" data-action="exit-home">返回首页</button>
+        </div>
+        <p id="image-wrong-summary" class="scope-note">图像考试和列位练习里答错的物品会归总到这里。</p>
+        <div class="result-actions wrong-book-actions">
+          <button id="image-wrong-practice-start" class="primary-button" type="button">开始针对性复习</button>
+          <button id="image-wrong-clear" class="danger-button" type="button">清空错题本</button>
+        </div>
+        <div id="image-wrong-list" class="mistake-list"></div>
+      </section>
+
+      <section id="image-wrong-practice-view" class="view" aria-labelledby="image-wrong-practice-title" hidden>
+        <div class="quiz-topbar">
+          <div>
+            <p class="eyebrow">复习错题</p>
+            <h2 id="image-wrong-practice-title">看多角度 X 光，选出种类</h2>
+          </div>
+          <button class="exit-button" type="button" id="image-wrong-practice-exit">返回错题本</button>
+        </div>
+        <div class="progress-track"><span id="image-wrong-practice-bar"></span></div>
+        <p id="image-wrong-practice-progress" class="progress-text"></p>
+        <article id="image-wrong-practice-card" class="question-card"></article>
+        <div id="image-wrong-practice-feedback" class="feedback" aria-live="polite" hidden></div>
+        <nav class="quiz-actions" aria-label="错题复习导航">
+          <button id="image-wrong-practice-prev" class="secondary-button" type="button">上一件</button>
+          <button id="image-wrong-practice-check" class="primary-button" type="button">核对</button>
+          <button id="image-wrong-practice-remove" class="secondary-button" type="button" hidden>移出错题本</button>
+          <button id="image-wrong-practice-next" class="primary-button dark" type="button" hidden>下一件</button>
+        </nav>
       </section>
 
       <section id="results-view" class="view" aria-labelledby="results-title" hidden>
@@ -273,10 +333,14 @@
           <p id="result-summary"></p>
         </div>
         <div id="result-type-grid" class="stats-grid compact"></div>
+        <div class="review-tabs" role="tablist" aria-label="理论考试回查">
+          <button id="theory-review-wrong" class="review-tab active" type="button" role="tab" aria-selected="true">错题回查</button>
+          <button id="theory-review-correct" class="review-tab" type="button" role="tab" aria-selected="false">正确题目回查</button>
+        </div>
         <div class="result-heading">
           <div>
-            <p class="eyebrow">错题分析</p>
-            <h3>逐题核对</h3>
+            <p class="eyebrow" id="result-review-eyebrow">错题回查</p>
+            <h3 id="result-review-heading">逐题核对</h3>
           </div>
           <span id="result-mistake-count" class="answered-pill"></span>
         </div>

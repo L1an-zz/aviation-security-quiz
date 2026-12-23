@@ -90,10 +90,14 @@ export function buildImageExam(items, count, random = Math.random, optionItems =
 
 export function gradeImageExam(questions, answers) {
   const mistakes = [];
+  const reviews = [];
   let correctCount = 0;
   questions.forEach((question, index) => {
     const selected = answers[String(index)] ?? null;
-    if (selected === question.category) correctCount += 1;
+    const correct = selected === question.category;
+    const review = { index, question, selected, correct };
+    reviews.push(review);
+    if (correct) correctCount += 1;
     else mistakes.push({ index, question, selected });
   });
   const totalCount = questions.length;
@@ -102,7 +106,82 @@ export function gradeImageExam(questions, answers) {
     totalCount,
     accuracy: totalCount ? Math.round((correctCount / totalCount) * 1000) / 10 : 0,
     mistakes,
+    reviews,
+    corrects: reviews.filter((review) => review.correct),
   };
+}
+
+export const IMAGE_WRONG_SOURCE_LABELS = {
+  exam: '图像考试',
+  drill: '列位练习',
+};
+
+function isWrongSource(source) {
+  return source === 'exam' || source === 'drill';
+}
+
+function normalizeWrongEntry(entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  const sources = Array.isArray(entry.sources)
+    ? [...new Set(entry.sources.filter(isWrongSource))]
+    : [];
+  const wrongCount = Number.isInteger(entry.wrongCount) && entry.wrongCount > 0 ? entry.wrongCount : 1;
+  return { sources, wrongCount };
+}
+
+export function migrateImageWrongBook(parsed) {
+  const book = {};
+  const raw = parsed?.wrongBook;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [id, entry] of Object.entries(raw)) {
+      if (typeof id !== 'string' || !id) continue;
+      const normalized = normalizeWrongEntry(entry);
+      if (normalized) book[id] = normalized;
+    }
+  }
+  const drillWrongIds = Array.isArray(parsed?.drillWrongIds) ? parsed.drillWrongIds : [];
+  for (const id of drillWrongIds) {
+    if (typeof id !== 'string' || !id) continue;
+    if (!book[id]) book[id] = { sources: ['drill'], wrongCount: 1 };
+    else if (!book[id].sources.includes('drill')) book[id] = {
+      ...book[id],
+      sources: [...book[id].sources, 'drill'],
+    };
+  }
+  return book;
+}
+
+export function recordImageWrong(book, itemId, source) {
+  if (typeof itemId !== 'string' || !itemId) return { ...book };
+  const next = { ...book };
+  const current = next[itemId]
+    ? { sources: [...next[itemId].sources], wrongCount: next[itemId].wrongCount }
+    : { sources: [], wrongCount: 0 };
+  if (isWrongSource(source) && !current.sources.includes(source)) current.sources.push(source);
+  current.wrongCount += 1;
+  next[itemId] = current;
+  return next;
+}
+
+export function removeImageWrong(book, itemId) {
+  const next = { ...book };
+  delete next[itemId];
+  return next;
+}
+
+export function imageWrongIds(book) {
+  return Object.keys(book ?? {});
+}
+
+export function imageWrongSourceLabel(sources) {
+  const labels = (sources ?? []).map((source) => IMAGE_WRONG_SOURCE_LABELS[source]).filter(Boolean);
+  return labels.length ? labels.join('、') : '未记录来源';
+}
+
+export function filterExamReviews(report, filter = 'wrong') {
+  const reviews = Array.isArray(report?.reviews) ? report.reviews : [];
+  if (filter === 'correct') return reviews.filter((review) => review.correct);
+  return reviews.filter((review) => !review.correct);
 }
 
 export function isCategoryExam(exam) {

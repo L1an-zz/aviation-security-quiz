@@ -107,6 +107,18 @@ button:disabled { cursor: not-allowed; opacity: .45; transform: none !important;
 .score-ring strong, .score-ring span { display: block; text-align: center; }
 .score-ring strong { font-size: 34px; }
 .score-ring span { color: var(--muted); font-size: 12px; }
+.review-tabs { display: flex; gap: 8px; margin: 8px 0 18px; }
+.review-tab { flex: 1; min-height: 44px; border: 1px solid #cbd5df; border-radius: 11px; background: white; color: var(--ink); font-weight: 800; }
+.review-tab.active { border-color: var(--teal); background: #edf9f7; color: var(--teal-dark); box-shadow: inset 0 0 0 1px var(--teal); }
+.wrong-book-actions { justify-content: flex-start; margin: 8px 0 18px; }
+.wrong-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.wrong-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.mistake-card.is-correct { border-color: #77b99c; }
+.mistake-card.is-wrong { border-color: #edb4ad; }
+.status-pill { display: inline-flex; align-items: center; min-height: 24px; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 800; }
+.status-pill.correct { background: var(--green-bg); color: #176245; }
+.status-pill.wrong { background: var(--red-bg); color: #8f2d24; }
+.explain-box { margin-top: 14px; padding: 12px 14px; border-radius: 11px; background: #f3f6f8; line-height: 1.6; }
 .result-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
 .result-heading h3 { margin-bottom: 0; font-size: 26px; }
 .mistake-list { display: grid; gap: 16px; }
@@ -212,9 +224,12 @@ img.zoomable { cursor: zoom-in; }
 
 @media (max-width: 430px) {
   .count-grid, .exam-filters { grid-template-columns: 1fr; }
-  .drill-toolbar { align-items: center; }
+  .drill-toolbar { align-items: center; flex-wrap: wrap; }
   .drill-order { min-width: 132px; }
   .drill-order select { margin-top: 0; }
+  .drill-slider-label { overflow: hidden; }
+  .drill-slider-label input[type="range"] { width: 100%; max-width: 100%; }
+  .review-tabs { flex-wrap: wrap; }
   .button-row > button { flex: 1; }
   .quiz-topbar h2 { font-size: 28px; }
   .exit-button { padding: 8px 11px; }
